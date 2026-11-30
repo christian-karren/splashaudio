@@ -9,8 +9,11 @@ actor Transcriber {
     private var pipeline: WhisperKit?
 
     func loadModel() async throws {
+        let model = UserDefaults.standard.string(forKey: "DictationModel") == "base.en"
+            ? "openai_whisper-base.en"
+            : "openai_whisper-small.en"
         let config = WhisperKitConfig(
-            model: "openai_whisper-base.en",
+            model: model,
             verbose: false,
             logLevel: .error,
             load: true
