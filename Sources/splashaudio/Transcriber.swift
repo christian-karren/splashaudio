@@ -26,7 +26,16 @@ actor Transcriber {
         let samples = try AudioProcessor.loadAudioAsFloatArray(fromPath: audioURL.path)
         guard let range = DictationAudio.decodingRange(in: samples) else { return nil }
 
-        let results: [TranscriptionResult] = try await pipeline.transcribe(audioArray: Array(samples[range]))
+        var options = DecodingOptions()
+        let clipSamples = Int(options.windowClipTime * Float(DictationAudio.sampleRate))
+        if range.count <= clipSamples {
+            // WhisperKit would skip the entire clip instead of decoding one window.
+            options.windowClipTime = 0
+        }
+        let results: [TranscriptionResult] = try await pipeline.transcribe(
+            audioArray: Array(samples[range]),
+            decodeOptions: options
+        )
         return DictationAudio.transcript(from: results.map(\.text))
     }
 }
