@@ -15,5 +15,9 @@ let package = Package(
             ],
             path: "Sources/splashaudio"
         ),
+        .testTarget(
+            name: "splashaudioTests",
+            dependencies: ["splashaudio"]
+        ),
     ]
 )

@@ -1,34 +1,57 @@
 import AppKit
 import Carbon.HIToolbox
 
+@MainActor
 final class Paster {
-    private let pasteboard = NSPasteboard.general
+    private let pasteboard: NSPasteboard
+    private let sendPaste: @MainActor () -> Bool
 
-    func paste(_ text: String) {
-        let savedItems = snapshotPasteboard()
-
-        pasteboard.clearContents()
-        pasteboard.setString(text, forType: .string)
-
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in
-            self?.sendCommandV()
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
-                self?.restorePasteboard(savedItems)
-            }
-        }
+    convenience init() {
+        self.init(pasteboard: .general, sendPaste: Self.sendCommandV)
     }
 
-    private func sendCommandV() {
+    init(pasteboard: NSPasteboard, sendPaste: @escaping @MainActor () -> Bool) {
+        self.pasteboard = pasteboard
+        self.sendPaste = sendPaste
+    }
+
+    func paste(_ text: String) async -> Bool {
+        let savedItems = snapshotPasteboard()
+
+        let clearedCount = pasteboard.clearContents()
+        guard pasteboard.setString(text, forType: .string) else {
+            if pasteboard.changeCount == clearedCount {
+                restorePasteboard(savedItems)
+            }
+            return false
+        }
+
+        let pasteCount = pasteboard.changeCount
+        defer {
+            if pasteboard.changeCount == pasteCount { restorePasteboard(savedItems) }
+        }
+        try? await Task.sleep(nanoseconds: 50_000_000)
+        guard !Task.isCancelled, pasteboard.changeCount == pasteCount, sendPaste() else {
+            return false
+        }
+        try? await Task.sleep(nanoseconds: 400_000_000)
+        return true
+    }
+
+    private static func sendCommandV() -> Bool {
         let source = CGEventSource(stateID: .combinedSessionState)
         let keyCode = CGKeyCode(kVK_ANSI_V)
 
-        let down = CGEvent(keyboardEventSource: source, virtualKey: keyCode, keyDown: true)
-        down?.flags = .maskCommand
-        let up = CGEvent(keyboardEventSource: source, virtualKey: keyCode, keyDown: false)
-        up?.flags = .maskCommand
+        guard let down = CGEvent(keyboardEventSource: source, virtualKey: keyCode, keyDown: true),
+              let up = CGEvent(keyboardEventSource: source, virtualKey: keyCode, keyDown: false) else {
+            return false
+        }
+        down.flags = .maskCommand
+        up.flags = .maskCommand
 
-        down?.post(tap: .cghidEventTap)
-        up?.post(tap: .cghidEventTap)
+        down.post(tap: .cghidEventTap)
+        up.post(tap: .cghidEventTap)
+        return true
     }
 
     private func snapshotPasteboard() -> [[NSPasteboard.PasteboardType: Data]] {

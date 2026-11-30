@@ -1,6 +1,7 @@
 import AppKit
 import AVFoundation
 
+@MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private var statusBar: StatusBarController!
     private var hotkey: HotkeyManager!
@@ -10,6 +11,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private var modelReady = false
     private var accessibilityGranted = false
+    private var state: AppState = .loading("Loading model…")
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         statusBar = StatusBarController()
@@ -26,31 +28,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         requestMicrophonePermission()
         checkAccessibility()
-        refreshState()
-
         Task { [weak self] in
             guard let self else { return }
             do {
                 try await self.transcriber.loadModel()
                 self.modelReady = true
-                await MainActor.run { self.refreshState() }
+                self.setState(.idle)
             } catch {
-                await MainActor.run {
-                    self.statusBar.setState(.error("Model failed to load"))
-                    NSLog("splashaudio: model load failed: \(error)")
-                }
+                self.setState(.error("Model failed to load"))
+                NSLog("splashaudio: model load failed: \(error)")
             }
         }
     }
 
+    private func setState(_ state: AppState) {
+        self.state = state
+        refreshState()
+    }
+
     private func refreshState() {
-        if !accessibilityGranted {
-            statusBar.setState(.needsAccessibility)
-        } else if !modelReady {
-            statusBar.setState(.loading("Loading model…"))
-        } else {
-            statusBar.setState(.idle)
-        }
+        statusBar.setState(accessibilityGranted ? state : .needsAccessibility)
     }
 
     private var accessibilityTimer: Timer?
@@ -66,11 +63,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             // Silent poll — AXIsProcessTrusted() does not prompt.
             accessibilityTimer?.invalidate()
             accessibilityTimer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] timer in
-                guard let self else { timer.invalidate(); return }
-                if AXIsProcessTrusted() {
+                guard self != nil else { timer.invalidate(); return }
+                guard AXIsProcessTrusted() else { return }
+                timer.invalidate()
+                DispatchQueue.main.async { [weak self] in
+                    guard let self else { return }
                     self.accessibilityGranted = true
                     self.refreshState()
-                    timer.invalidate()
                     self.accessibilityTimer = nil
                 }
             }
@@ -83,42 +82,60 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func toggleRecording() {
-        guard modelReady else {
+        guard modelReady, accessibilityGranted else {
             NSSound.beep()
             return
         }
 
-        if recorder.isRecording {
-            statusBar.setState(.transcribing)
-            recorder.stop { [weak self] url in
-                guard let self, let url else {
-                    DispatchQueue.main.async { self?.statusBar.setState(.idle) }
-                    return
-                }
-                Task {
-                    let text = await self.transcriber.transcribe(audioURL: url)
-                    try? FileManager.default.removeItem(at: url)
-                    await MainActor.run {
-                        let cleaned = text.trimmingCharacters(in: .whitespacesAndNewlines)
-                        if cleaned.isEmpty {
-                            self.statusBar.setState(.idle)
-                            NSSound.beep()
-                        } else {
-                            self.paster.paste(cleaned)
-                            self.statusBar.setState(.idle)
-                        }
-                    }
-                }
-            }
-        } else {
+        switch state {
+        case .recording:
+            finishRecording()
+        case .idle, .noSpeech, .error:
             do {
                 try recorder.start()
-                statusBar.setState(.recording)
+                setState(.recording)
             } catch {
                 NSLog("splashaudio: couldn't start recording: \(error)")
-                statusBar.setState(.error("Recording failed — check Microphone permission"))
+                setState(.error("Recording failed — check Microphone permission"))
                 NSSound.beep()
             }
+        case .loading, .needsAccessibility, .transcribing:
+            NSSound.beep()
+        }
+    }
+
+    private func finishRecording() {
+        guard let url = recorder.stop() else {
+            setState(.error("Recording ended unexpectedly — try again"))
+            NSSound.beep()
+            return
+        }
+        setState(.transcribing)
+        Task {
+            defer { try? FileManager.default.removeItem(at: url) }
+            do {
+                guard let text = try await transcriber.transcribe(audioURL: url) else {
+                    setState(.noSpeech)
+                    NSSound.beep()
+                    return
+                }
+                if await paster.paste(text) {
+                    setState(.idle)
+                } else {
+                    setState(.error("Couldn't paste transcription — try again"))
+                    NSSound.beep()
+                }
+            } catch {
+                NSLog("splashaudio: transcription failed: \(error)")
+                setState(.error("Transcription failed — try again"))
+                NSSound.beep()
+            }
+        }
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        if let url = recorder?.stop() {
+            try? FileManager.default.removeItem(at: url)
         }
     }
 

@@ -10,7 +10,7 @@ Open source under the MIT license — fork it, change it, ship it.
 
 - macOS 14 (Sonoma) or later, Apple Silicon recommended
 - Xcode Command Line Tools (`xcode-select --install`)
-- ~150 MB free disk space (the Whisper `base.en` model is downloaded on first launch)
+- ~500 MB free disk space for the default English model
 
 ## Build & install
 
@@ -37,9 +37,11 @@ The menu-bar icon flips from yellow to ready as soon as Accessibility is granted
 
 - Press **⌘⇧;** to start recording. The menu bar icon turns red.
 - Press **⌘⇧;** again to stop. splashaudio transcribes and pastes at your cursor.
+- Wait for the menu bar to leave **Transcribing…** before starting another recording.
+- If no speech is detected, nothing is pasted. The menu distinguishes no speech from a failed transcription.
 - Works in any app — including terminal apps like Terminal and iTerm.
 
-The first transcription after launch downloads the model (`base.en`, ~150 MB) to `~/Documents/huggingface/`. After that, transcriptions take roughly half a second for short utterances on Apple Silicon.
+On first launch, splashaudio downloads the more accurate `small.en` model (~490 MB) to `~/Documents/huggingface/`. Wait until the menu says it's ready before dictating. Audio stays on your Mac.
 
 ## How it works
 
@@ -50,7 +52,7 @@ The first transcription after launch downloads the model (`base.en`, ~150 MB) to
 
 ## Tweaking
 
-- **Change the model**: edit `Sources/splashaudio/Transcriber.swift` and swap `openai_whisper-base.en` for e.g. `openai_whisper-small.en` (more accurate, slower) or `openai_whisper-tiny.en` (faster, less accurate). Browse all options at the [WhisperKit model list](https://huggingface.co/argmaxinc/whisperkit-coreml).
+- **Prefer speed or a smaller download**: quit the app, run `defaults write com.christiankarren.splashaudio DictationModel -string base.en`, and reopen it. `base.en` uses about 150 MB but makes more transcription errors. To switch back, run `defaults delete com.christiankarren.splashaudio DictationModel` and reopen the app.
 - **Change the hotkey**: edit the `modifiers` and `keyCode` in `Sources/splashaudio/HotkeyManager.swift`. Key codes come from `Carbon.HIToolbox` (e.g. `kVK_ANSI_D` for "D").
 
 After any change: `./build-app.sh && cp -R splashaudio.app /Applications/`.
@@ -64,6 +66,8 @@ swift run
 ```
 
 Note: when run this way, **Terminal** (or whichever shell host you launched from) needs Accessibility permission — not splashaudio — because the hotkey + paste events come from Terminal's process. For day-to-day use, prefer the `.app` build.
+
+Run `swift test` on macOS for the audio and clipboard regression tests. They don't download a model or need microphone or Accessibility permission.
 
 ## Why not a paid dictation app?
 
