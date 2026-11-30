@@ -24,9 +24,9 @@ actor Transcriber {
     func transcribe(audioURL: URL) async throws -> String? {
         guard let pipeline else { throw Failure.modelNotLoaded }
         let samples = try AudioProcessor.loadAudioAsFloatArray(fromPath: audioURL.path)
-        guard DictationAudio.hasSignal(samples) else { return nil }
+        guard let range = DictationAudio.decodingRange(in: samples) else { return nil }
 
-        let results: [TranscriptionResult] = try await pipeline.transcribe(audioArray: samples)
+        let results: [TranscriptionResult] = try await pipeline.transcribe(audioArray: Array(samples[range]))
         return DictationAudio.transcript(from: results.map(\.text))
     }
 }

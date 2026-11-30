@@ -4,16 +4,16 @@ import XCTest
 
 final class DictationAudioTests: XCTestCase {
     func testSkipsEmptyAndNearlySilentRecordings() {
-        XCTAssertFalse(DictationAudio.hasSignal([]))
-        XCTAssertFalse(DictationAudio.hasSignal([Float](repeating: 0, count: 16_000)))
+        XCTAssertNil(DictationAudio.decodingRange(in: []))
+        XCTAssertNil(DictationAudio.decodingRange(in: [Float](repeating: 0, count: 16_000)))
         let nearSilence = (0..<16_000).map { $0.isMultiple(of: 2) ? Float(0.000_1) : -0.000_1 }
-        XCTAssertFalse(DictationAudio.hasSignal(nearSilence))
+        XCTAssertNil(DictationAudio.decodingRange(in: nearSilence))
     }
 
     func testSkipsIsolatedClick() {
         var samples = [Float](repeating: 0, count: 16_000)
         samples[5_000] = 1
-        XCTAssertFalse(DictationAudio.hasSignal(samples))
+        XCTAssertNil(DictationAudio.decodingRange(in: samples))
     }
 
     func testKeepsBriefQuietAudioEvenWithLeadingSilence() {
@@ -21,7 +21,20 @@ final class DictationAudioTests: XCTestCase {
             Float(sin(2 * Double.pi * 200 * Double(sample) / 16_000)) * 0.003
         }
         let samples = [Float](repeating: 0, count: 16_000) + quietTone
-        XCTAssertTrue(DictationAudio.hasSignal(samples))
+        XCTAssertEqual(DictationAudio.decodingRange(in: samples), 14_080..<17_280)
+    }
+
+    func testTrimsBothEdgesButKeepsThePauseBetweenWords() {
+        let edge = [Float](repeating: 0, count: 16_000)
+        let word = [Float](repeating: 0.01, count: 1_600)
+        let pause = [Float](repeating: 0, count: 8_000)
+        let samples = edge + word + pause + word + edge
+        XCTAssertEqual(DictationAudio.decodingRange(in: samples), 14_080..<29_120)
+    }
+
+    func testClampsPaddingToTheRecordingBounds() {
+        let samples = [Float](repeating: 0.01, count: 1_001)
+        XCTAssertEqual(DictationAudio.decodingRange(in: samples), samples.indices)
     }
 
     func testDoesNotPasteEmptyDecodeResults() {
