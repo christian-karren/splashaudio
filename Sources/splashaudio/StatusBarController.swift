@@ -6,6 +6,7 @@ enum AppState {
     case idle
     case recording
     case transcribing
+    case noSpeech
     case error(String)
 }
 
@@ -45,10 +46,14 @@ final class StatusBarController {
                 button.contentTintColor = .systemYellow
                 statusMenuItem.title = "Needs Accessibility permission"
                 accessibilityMenuItem.isHidden = false
-            case .idle:
+            case .idle, .noSpeech:
                 button.image = symbol("waveform")
                 button.image?.isTemplate = true
-                statusMenuItem.title = "Ready — ⌘⇧; to dictate"
+                if case .noSpeech = state {
+                    statusMenuItem.title = "No speech detected — ⌘⇧; to try again"
+                } else {
+                    statusMenuItem.title = "Ready — ⌘⇧; to dictate"
+                }
             case .recording:
                 button.image = symbol("mic.fill")
                 button.image?.isTemplate = false

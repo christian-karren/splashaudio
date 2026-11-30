@@ -1,9 +1,7 @@
 import AVFoundation
 
-final class AudioRecorder: NSObject {
+final class AudioRecorder {
     private var recorder: AVAudioRecorder?
-
-    var isRecording: Bool { recorder?.isRecording ?? false }
 
     func start() throws {
         let url = FileManager.default.temporaryDirectory
@@ -12,35 +10,34 @@ final class AudioRecorder: NSObject {
 
         let settings: [String: Any] = [
             AVFormatIDKey: Int(kAudioFormatLinearPCM),
-            AVSampleRateKey: 16_000,
+            AVSampleRateKey: DictationAudio.sampleRate,
             AVNumberOfChannelsKey: 1,
             AVLinearPCMBitDepthKey: 16,
             AVLinearPCMIsFloatKey: false,
             AVLinearPCMIsBigEndianKey: false,
         ]
 
-        let recorder = try AVAudioRecorder(url: url, settings: settings)
-        recorder.delegate = self
-        guard recorder.prepareToRecord(), recorder.record() else {
-            throw NSError(
-                domain: "splashaudio.AudioRecorder",
-                code: 1,
-                userInfo: [NSLocalizedDescriptionKey: "Recorder refused to start. Check microphone permission in System Settings."]
-            )
+        do {
+            let recorder = try AVAudioRecorder(url: url, settings: settings)
+            guard recorder.prepareToRecord(), recorder.record() else {
+                throw NSError(
+                    domain: "splashaudio.AudioRecorder",
+                    code: 1,
+                    userInfo: [NSLocalizedDescriptionKey: "Recorder refused to start. Check microphone permission in System Settings."]
+                )
+            }
+            self.recorder = recorder
+        } catch {
+            try? FileManager.default.removeItem(at: url)
+            throw error
         }
-        self.recorder = recorder
     }
 
-    func stop(completion: @escaping (URL?) -> Void) {
-        guard let recorder else {
-            completion(nil)
-            return
-        }
+    func stop() -> URL? {
+        guard let recorder else { return nil }
         let url = recorder.url
         recorder.stop()
         self.recorder = nil
-        completion(url)
+        return url
     }
 }
-
-extension AudioRecorder: AVAudioRecorderDelegate {}

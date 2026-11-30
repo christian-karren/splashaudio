@@ -37,9 +37,11 @@ The menu-bar icon flips from yellow to ready as soon as Accessibility is granted
 
 - Press **⌘⇧;** to start recording. The menu bar icon turns red.
 - Press **⌘⇧;** again to stop. splashaudio transcribes and pastes at your cursor.
+- Wait for the menu bar to leave **Transcribing…** before starting another recording.
+- If no speech is detected, nothing is pasted. The menu distinguishes no speech from a failed transcription.
 - Works in any app — including terminal apps like Terminal and iTerm.
 
-The first transcription after launch downloads the model (`base.en`, ~150 MB) to `~/Documents/huggingface/`. After that, transcriptions take roughly half a second for short utterances on Apple Silicon.
+On first launch, splashaudio downloads the model (`base.en`, ~150 MB) to `~/Documents/huggingface/`. Wait until the menu says it's ready before dictating.
 
 ## How it works
 
@@ -64,6 +66,8 @@ swift run
 ```
 
 Note: when run this way, **Terminal** (or whichever shell host you launched from) needs Accessibility permission — not splashaudio — because the hotkey + paste events come from Terminal's process. For day-to-day use, prefer the `.app` build.
+
+Run `swift test` on macOS for the audio and clipboard regression tests. They don't download a model or need microphone or Accessibility permission.
 
 ## Why not a paid dictation app?
 

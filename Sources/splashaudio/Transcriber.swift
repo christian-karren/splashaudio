@@ -2,6 +2,10 @@ import Foundation
 import WhisperKit
 
 actor Transcriber {
+    enum Failure: Error {
+        case modelNotLoaded
+    }
+
     private var pipeline: WhisperKit?
 
     func loadModel() async throws {
@@ -14,17 +18,12 @@ actor Transcriber {
         pipeline = try await WhisperKit(config)
     }
 
-    func transcribe(audioURL: URL) async -> String {
-        guard let pipeline else { return "" }
-        do {
-            let results = try await pipeline.transcribe(audioPath: audioURL.path)
-            return results
-                .map(\.text)
-                .joined(separator: " ")
-                .trimmingCharacters(in: .whitespacesAndNewlines)
-        } catch {
-            NSLog("splashaudio: transcription failed: \(error)")
-            return ""
-        }
+    func transcribe(audioURL: URL) async throws -> String? {
+        guard let pipeline else { throw Failure.modelNotLoaded }
+        let samples = try AudioProcessor.loadAudioAsFloatArray(fromPath: audioURL.path)
+        guard DictationAudio.hasSignal(samples) else { return nil }
+
+        let results: [TranscriptionResult] = try await pipeline.transcribe(audioArray: samples)
+        return DictationAudio.transcript(from: results.map(\.text))
     }
 }

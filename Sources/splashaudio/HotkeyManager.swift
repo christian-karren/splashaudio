@@ -2,7 +2,7 @@ import AppKit
 import Carbon.HIToolbox
 
 final class HotkeyManager {
-    var onPress: (() -> Void)?
+    var onPress: (@MainActor () -> Void)?
 
     private var hotKeyRef: EventHotKeyRef?
     private var handlerRef: EventHandlerRef?
