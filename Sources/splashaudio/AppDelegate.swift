@@ -108,7 +108,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             do {
                 if let buffer = try recorder.start() {
                     let transcriber = self.transcriber!
-                    streamingTask = Task { try await transcriber.transcribeStream(buffer) }
+                    streamingTask = Task { try await transcriber.transcribeStream(buffer).text }
                 }
                 setState(.recording)
             } catch {

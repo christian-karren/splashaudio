@@ -47,7 +47,7 @@ On first launch, splashaudio downloads the more accurate `small.en` model (~490 
 
 1. **Global hotkey** uses Carbon to receive press and release events regardless of which app is focused.
 2. **Recording** streams 16 kHz mono samples from an `AVAudioEngine` microphone tap and saves a temporary backup. If live capture can't start, the app records to a file instead.
-3. **Transcription** runs while you speak using WhisperKit's local Core ML pipeline. It keeps completed segments and re-decodes only the unfinished tail when needed. If streaming fails, it transcribes the backup file.
+3. **Transcription** runs while you speak using WhisperKit's local Core ML pipeline. It confirms words that agree across successive passes, even within one segment, and leaves a short overlap for the next pass. On release it only decodes the remaining tail if needed. If streaming fails, it transcribes the backup file.
 4. **Paste** snapshots your clipboard, writes the transcribed text, sends a synthetic ⌘V via `CGEvent`, then restores your previous clipboard contents.
 
 ## Tweaking
@@ -69,7 +69,7 @@ Note: when run this way, **Terminal** (or whichever shell host you launched from
 
 Run `swift test` on macOS for the audio and clipboard regression tests. They don't download a model or need microphone or Accessibility permission.
 
-To also compare real-time chunked transcription with batch transcription and print the finalization times, run:
+To also compare real-time chunked transcription with batch transcription and measure how much audio the last decode processed, run:
 
 ```bash
 SPLASHAUDIO_TEST_AUDIO=.build/checkouts/WhisperKit/Tests/WhisperKitTests/Resources/jfk.wav swift test --filter testLiveChunksMatchBatchOnReferenceAudio

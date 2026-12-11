@@ -76,6 +76,26 @@ final class StreamingDictationTests: XCTestCase {
         XCTAssertThrowsError(try buffer.snapshot())
     }
 
+    func testRepeatedWordHypothesesCommitWithinOneSegmentAndRetainAnOverlap() {
+        var transcript = StreamingTranscript()
+        let words = [" We", " need", " to", " leave", " right", " now."].enumerated().map { index, text in
+            StreamingTranscript.Word(start: index * 4_000, end: index * 4_000 + 3_000, text: text, tokens: [index])
+        }
+        transcript.update(words: words, decodedThrough: 28_000, capturedThrough: 28_000)
+        XCTAssertEqual(transcript.confirmedThrough, 0)
+
+        transcript.update(words: words, decodedThrough: 30_000, capturedThrough: 30_000)
+        XCTAssertEqual(transcript.confirmedThrough, 11_200)
+        XCTAssertEqual(transcript.prefixTokens, [3, 4])
+        XCTAssertEqual(transcript.text, "We need to leave right now.")
+
+        transcript.update(
+            segments: [.init(end: 33_000, text: "leave right away.")],
+            decodedThrough: 34_000, capturedThrough: 34_000, final: true
+        )
+        XCTAssertEqual(transcript.text, "We need to leave right away.")
+    }
+
     func testLiveChunksMatchBatchOnReferenceAudio() async throws {
         guard let path = ProcessInfo.processInfo.environment["SPLASHAUDIO_TEST_AUDIO"] else {
             throw XCTSkip("Set SPLASHAUDIO_TEST_AUDIO to run the model-backed regression")
@@ -97,13 +117,17 @@ final class StreamingDictationTests: XCTestCase {
         let clock = ContinuousClock()
         let release = clock.now
         buffer.finish()
-        let streamedText = try await stream.value
+        let streamed = try await stream.value
         let streamingLatency = release.duration(to: clock.now)
         let batchStart = clock.now
         let batchText = try await transcriber.transcribe(audioURL: url)
         let batchLatency = batchStart.duration(to: clock.now)
-        print("Reference clip: release to text \(streamingLatency); batch \(batchLatency)")
+        let tailSeconds = Double(streamed.lastDecodeSamples) / Double(DictationAudio.sampleRate)
+        let fullSeconds = Double(samples.count) / Double(DictationAudio.sampleRate)
+        print("Reference clip: release to text \(streamingLatency); batch \(batchLatency); last decode audio \(tailSeconds)s / \(fullSeconds)s")
         XCTAssertNotNil(batchText)
-        XCTAssertEqual(streamedText, batchText)
+        XCTAssertEqual(streamed.text, batchText)
+        XCTAssertGreaterThan(streamed.lastDecodeSamples, 0)
+        XCTAssertLessThan(streamed.lastDecodeSamples, samples.count / 3)
     }
 }

@@ -2,6 +2,11 @@ import Foundation
 import WhisperKit
 
 actor Transcriber {
+    struct StreamResult {
+        let text: String?
+        let lastDecodeSamples: Int
+    }
+
     enum Failure: Error {
         case modelNotLoaded
     }
@@ -28,9 +33,10 @@ actor Transcriber {
         return DictationAudio.transcript(from: results.map(\.text))
     }
 
-    func transcribeStream(_ buffer: StreamingBuffer) async throws -> String? {
+    func transcribeStream(_ buffer: StreamingBuffer) async throws -> StreamResult {
         var transcript = StreamingTranscript()
         var lastAttempt = 0
+        var lastDecodeSamples = 0
         while true {
             let snapshot = try buffer.snapshot()
             if !snapshot.finished && snapshot.end - lastAttempt < DictationAudio.sampleRate {
@@ -38,35 +44,68 @@ actor Transcriber {
                 continue
             }
             lastAttempt = snapshot.end
-            if let range = DictationAudio.decodingRange(in: snapshot.samples),
-               snapshot.start + range.upperBound > transcript.decodedThrough {
-                let results = try await decode(Array(snapshot.samples[range]))
-                let offset = snapshot.start + range.lowerBound
-                let segments = results.flatMap(\.segments).map {
-                    StreamingTranscript.Segment(
-                        end: offset + Int(($0.end * Float(DictationAudio.sampleRate)).rounded()),
-                        text: $0.text
+            if let active = DictationAudio.decodingRange(in: snapshot.samples),
+               snapshot.start + active.upperBound > transcript.decodedThrough {
+                let start = transcript.prefixTokens.isEmpty ? active.lowerBound : 0
+                let range = start..<active.upperBound
+                let results = try await decode(
+                    Array(snapshot.samples[range]),
+                    wordTimestamps: !snapshot.finished,
+                    prefixTokens: transcript.prefixTokens
+                )
+                lastDecodeSamples = range.count
+                let offset = snapshot.start + start
+                let end = snapshot.start + range.upperBound
+                let words = results.flatMap(\.allWords)
+                if !snapshot.finished && !words.isEmpty {
+                    transcript.update(
+                        words: words.map {
+                            .init(
+                                start: offset + Self.sampleIndex($0.start),
+                                end: offset + Self.sampleIndex($0.end),
+                                text: $0.word,
+                                tokens: $0.tokens
+                            )
+                        },
+                        decodedThrough: end,
+                        capturedThrough: snapshot.end
+                    )
+                } else {
+                    transcript.update(
+                        segments: results.flatMap(\.segments).map {
+                            .init(end: offset + Self.sampleIndex($0.end), text: $0.text)
+                        },
+                        decodedThrough: end,
+                        capturedThrough: snapshot.end,
+                        final: snapshot.finished
                     )
                 }
-                transcript.update(
-                    segments: segments,
-                    decodedThrough: snapshot.start + range.upperBound,
-                    capturedThrough: snapshot.end,
-                    final: snapshot.finished
-                )
                 if !snapshot.finished {
                     buffer.discard(through: transcript.confirmedThrough)
                 }
             }
-            if snapshot.finished { return transcript.text }
+            if snapshot.finished {
+                return StreamResult(text: transcript.text, lastDecodeSamples: lastDecodeSamples)
+            }
         }
     }
 
-    private func decode(_ samples: [Float]) async throws -> [TranscriptionResult] {
+    private static func sampleIndex(_ seconds: Float) -> Int {
+        Int((seconds * Float(DictationAudio.sampleRate)).rounded())
+    }
+
+    private func decode(
+        _ samples: [Float], wordTimestamps: Bool = false, prefixTokens: [Int] = []
+    ) async throws -> [TranscriptionResult] {
         guard let pipeline else { throw Failure.modelNotLoaded }
         return try await pipeline.transcribe(
             audioArray: samples,
-            decodeOptions: DecodingOptions(skipSpecialTokens: true, windowClipTime: 0)
+            decodeOptions: DecodingOptions(
+                skipSpecialTokens: true,
+                wordTimestamps: wordTimestamps,
+                windowClipTime: 0,
+                prefixTokens: prefixTokens.isEmpty ? nil : prefixTokens
+            )
         )
     }
 }
