@@ -130,4 +130,41 @@ final class StreamingDictationTests: XCTestCase {
         XCTAssertGreaterThan(streamed.lastDecodeSamples, 0)
         XCTAssertLessThan(streamed.lastDecodeSamples, samples.count / 3)
     }
+
+    func testLongBacklogDoesNotRepeatTheStreamingOverlap() async throws {
+        guard let path = ProcessInfo.processInfo.environment["SPLASHAUDIO_TEST_AUDIO"],
+              URL(fileURLWithPath: path).lastPathComponent == "jfk.wav" else {
+            throw XCTSkip("Set SPLASHAUDIO_TEST_AUDIO to WhisperKit's jfk.wav")
+        }
+        let samples = try AudioProcessor.loadAudioAsFloatArray(fromPath: path)
+        let rate = DictationAudio.sampleRate
+        let liveSamples = 10 * rate
+        let chunkSize = rate / 5
+        let transcriber = Transcriber()
+        try await transcriber.loadModel()
+
+        let buffer = StreamingBuffer()
+        let stream = Task { try await transcriber.transcribeStream(buffer) }
+        defer { stream.cancel() }
+        for start in stride(from: 0, to: liveSamples, by: chunkSize) {
+            try await Task.sleep(nanoseconds: 200_000_000)
+            buffer.append(Array(samples[start..<(start + chunkSize)]))
+        }
+
+        let clock = ContinuousClock()
+        let deadline = clock.now + .seconds(3)
+        while try buffer.snapshot().start < 8 * rate, clock.now < deadline {
+            try await Task.sleep(nanoseconds: 50_000_000)
+        }
+        XCTAssertGreaterThanOrEqual(try buffer.snapshot().start, 8 * rate)
+        buffer.append(Array(samples.dropFirst(liveSamples)) + Array(
+            repeating: Array(samples.prefix(8 * rate)), count: 5
+        ).flatMap { $0 })
+        buffer.finish()
+
+        let result = try await stream.value
+        let text = try XCTUnwrap(result.text)
+        XCTAssertGreaterThan(result.lastDecodeSamples, 30 * rate)
+        XCTAssertEqual(text.lowercased().components(separatedBy: "ask what").count - 1, 1, text)
+    }
 }

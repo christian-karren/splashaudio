@@ -98,13 +98,16 @@ actor Transcriber {
         _ samples: [Float], wordTimestamps: Bool = false, prefixTokens: [Int] = []
     ) async throws -> [TranscriptionResult] {
         guard let pipeline else { throw Failure.modelNotLoaded }
+        let windowSamples = pipeline.featureExtractor.windowSamples ?? Constants.defaultWindowSamples
+        let fitsOneWindow = samples.count <= windowSamples
         return try await pipeline.transcribe(
             audioArray: samples,
             decodeOptions: DecodingOptions(
                 skipSpecialTokens: true,
                 wordTimestamps: wordTimestamps,
                 windowClipTime: 0,
-                prefixTokens: prefixTokens.isEmpty ? nil : prefixTokens
+                // WhisperKit reuses the forced prefix for each decoder window.
+                prefixTokens: fitsOneWindow && !prefixTokens.isEmpty ? prefixTokens : nil
             )
         )
     }
