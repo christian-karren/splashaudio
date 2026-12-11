@@ -58,7 +58,7 @@ final class StatusBarController {
                 button.image = symbol("mic.fill")
                 button.image?.isTemplate = false
                 button.contentTintColor = .systemRed
-                statusMenuItem.title = "Recording — press ⌘⇧; to stop"
+                statusMenuItem.title = "Recording — release or tap ⌘⇧; to stop"
             case .transcribing:
                 button.image = symbol("waveform.badge.magnifyingglass")
                 button.image?.isTemplate = true

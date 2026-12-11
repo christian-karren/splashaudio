@@ -1,6 +1,6 @@
 # splashaudio
 
-A free, local macOS dictation menu-bar app. Press a global hotkey, speak, press it again — your words appear at the cursor. Built on [WhisperKit](https://github.com/argmaxinc/WhisperKit) so transcription runs on-device, with no API keys and no per-minute fees.
+A free, local macOS dictation menu-bar app. Hold a global hotkey, speak, then release to paste your words at the cursor. Built on [WhisperKit](https://github.com/argmaxinc/WhisperKit) so transcription runs on-device, with no API keys and no per-minute fees.
 
 Designed to replace paid dictation tools for everyday use.
 
@@ -35,8 +35,8 @@ The menu-bar icon flips from yellow to ready as soon as Accessibility is granted
 
 ## Usage
 
-- Press **⌘⇧;** to start recording. The menu bar icon turns red.
-- Press **⌘⇧;** again to stop. splashaudio transcribes and pastes at your cursor.
+- Hold **⌘⇧;** while speaking. The menu bar icon turns red, and splashaudio transcribes while you talk.
+- Release the shortcut to finish transcription and paste at your cursor. Or quickly tap it (less than 0.3 seconds) to record hands-free, then press it again to stop.
 - Wait for the menu bar to leave **Transcribing…** before starting another recording.
 - If no speech is detected, nothing is pasted. The menu distinguishes no speech from a failed transcription.
 - Works in any app — including terminal apps like Terminal and iTerm.
@@ -45,9 +45,9 @@ On first launch, splashaudio downloads the more accurate `small.en` model (~490 
 
 ## How it works
 
-1. **Global hotkey** is registered through Carbon's `RegisterEventHotKey`, so it fires regardless of which app is focused.
-2. **Recording** writes 16 kHz mono PCM via `AVAudioRecorder` to a temp file.
-3. **Transcription** runs locally via WhisperKit's Core ML pipeline (Apple Neural Engine when available).
+1. **Global hotkey** uses Carbon to receive press and release events regardless of which app is focused.
+2. **Recording** streams 16 kHz mono samples from an `AVAudioEngine` microphone tap and saves a temporary backup. If live capture can't start, the app records to a file instead.
+3. **Transcription** runs while you speak using WhisperKit's local Core ML pipeline. It keeps completed segments and re-decodes only the unfinished tail when needed. If streaming fails, it transcribes the backup file.
 4. **Paste** snapshots your clipboard, writes the transcribed text, sends a synthetic ⌘V via `CGEvent`, then restores your previous clipboard contents.
 
 ## Tweaking
@@ -68,6 +68,14 @@ swift run
 Note: when run this way, **Terminal** (or whichever shell host you launched from) needs Accessibility permission — not splashaudio — because the hotkey + paste events come from Terminal's process. For day-to-day use, prefer the `.app` build.
 
 Run `swift test` on macOS for the audio and clipboard regression tests. They don't download a model or need microphone or Accessibility permission.
+
+To also compare real-time chunked transcription with batch transcription and print the finalization times, run:
+
+```bash
+SPLASHAUDIO_TEST_AUDIO=.build/checkouts/WhisperKit/Tests/WhisperKitTests/Resources/jfk.wav swift test --filter testLiveChunksMatchBatchOnReferenceAudio
+```
+
+This opt-in test loads the on-device model and may download it if it isn't cached.
 
 ## Why not a paid dictation app?
 

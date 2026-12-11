@@ -2,7 +2,8 @@ import AppKit
 import Carbon.HIToolbox
 
 final class HotkeyManager {
-    var onPress: (@MainActor () -> Void)?
+    var onPress: (@MainActor (Double) -> Void)?
+    var onRelease: (@MainActor (Double) -> Void)?
 
     private var hotKeyRef: EventHotKeyRef?
     private var handlerRef: EventHandlerRef?
@@ -26,29 +27,48 @@ final class HotkeyManager {
             NSLog("splashaudio: failed to register hotkey (status \(registerStatus))")
             return
         }
-        NSLog("splashaudio: hotkey ⌘⇧; registered")
-
-        var eventSpec = EventTypeSpec(
-            eventClass: OSType(kEventClassKeyboard),
-            eventKind: OSType(kEventHotKeyPressed)
-        )
+        let eventSpecs = [
+            EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: OSType(kEventHotKeyPressed)),
+            EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: OSType(kEventHotKeyReleased)),
+        ]
 
         let selfPtr = Unmanaged.passUnretained(self).toOpaque()
 
-        InstallEventHandler(
+        let handlerStatus = InstallEventHandler(
             GetApplicationEventTarget(),
-            { _, _, userData -> OSStatus in
-                guard let userData else { return noErr }
+            { _, event, userData -> OSStatus in
+                guard let event, let userData else { return OSStatus(eventNotHandledErr) }
+                var eventID = EventHotKeyID()
+                guard GetEventParameter(
+                    event, EventParamName(kEventParamDirectObject), EventParamType(typeEventHotKeyID),
+                    nil, MemoryLayout<EventHotKeyID>.size, nil, &eventID
+                ) == noErr, eventID.signature == fourCharCode("SPLA"), eventID.id == 1 else {
+                    return OSStatus(eventNotHandledErr)
+                }
                 let manager = Unmanaged<HotkeyManager>.fromOpaque(userData).takeUnretainedValue()
-                NSLog("splashaudio: hotkey fired")
-                DispatchQueue.main.async { manager.onPress?() }
+                let time = GetEventTime(event)
+                let kind = GetEventKind(event)
+                DispatchQueue.main.async {
+                    if kind == OSType(kEventHotKeyPressed) {
+                        manager.onPress?(time)
+                    } else {
+                        manager.onRelease?(time)
+                    }
+                }
                 return noErr
             },
-            1,
-            &eventSpec,
+            eventSpecs.count,
+            eventSpecs,
             selfPtr,
             &handlerRef
         )
+        guard handlerStatus == noErr else {
+            if let hotKeyRef { UnregisterEventHotKey(hotKeyRef) }
+            hotKeyRef = nil
+            NSLog("splashaudio: failed to install hotkey handler (status \(handlerStatus))")
+            return
+        }
+        NSLog("splashaudio: hotkey ⌘⇧; registered")
     }
 
     deinit {
