@@ -1,0 +1,32 @@
+import XCTest
+@testable import splashaudio
+
+final class DictationHotkeyTests: XCTestCase {
+    func testHoldStartsOnPressAndStopsOnReleaseWithoutRepeating() {
+        var hotkey = DictationHotkey()
+        XCTAssertEqual(hotkey.press(at: 0, canStart: true), .start)
+        XCTAssertNil(hotkey.press(at: 0.2, canStart: false))
+        XCTAssertEqual(hotkey.release(at: 0.3), .stop)
+        XCTAssertNil(hotkey.release(at: 0.4))
+    }
+
+    func testQuickTapLatchesUntilNextPress() {
+        var hotkey = DictationHotkey()
+        XCTAssertEqual(hotkey.press(at: 0, canStart: true), .start)
+        XCTAssertNil(hotkey.release(at: 0.1))
+        XCTAssertEqual(hotkey.press(at: 1, canStart: false), .stop)
+        XCTAssertNil(hotkey.press(at: 1.1, canStart: false))
+        XCTAssertNil(hotkey.release(at: 1.2))
+        XCTAssertEqual(hotkey.press(at: 2, canStart: true), .start)
+    }
+
+    func testUnavailableOrFailedStartDoesNotLatch() {
+        var hotkey = DictationHotkey()
+        XCTAssertEqual(hotkey.press(at: 0, canStart: false), .unavailable)
+        XCTAssertNil(hotkey.release(at: 0.1))
+        XCTAssertEqual(hotkey.press(at: 1, canStart: true), .start)
+        hotkey.recordingFailed()
+        XCTAssertNil(hotkey.release(at: 1.1))
+        XCTAssertEqual(hotkey.press(at: 2, canStart: true), .start)
+    }
+}
