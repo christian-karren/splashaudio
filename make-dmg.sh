@@ -48,15 +48,15 @@ on run argv
             set sidebar width to 0
             set statusbar visible to false
             set pathbar visible to false
-            set bounds to {180, 140, 852, 546}
+            set bounds to {180, 140, 900, 573}
         end tell
         set viewOptions to icon view options of diskWindow
         set arrangement of viewOptions to not arranged
-        set icon size of viewOptions to 128
+        set icon size of viewOptions to 192
         set text size of viewOptions to 13
         set background picture of viewOptions to file ".background:background.tiff" of targetDisk
-        set position of item "Splash Audio.app" of targetDisk to {155, 162}
-        set position of item "Applications" of targetDisk to {517, 162}
+        set position of item "Splash Audio.app" of targetDisk to {158, 181}
+        set position of item "Applications" of targetDisk to {560, 181}
         close diskWindow
     end tell
 end run
