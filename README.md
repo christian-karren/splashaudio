@@ -31,7 +31,7 @@ open "/Applications/Splash Audio.app"
 
 The first build pulls WhisperKit from GitHub and compiles in release mode — a few minutes. Subsequent builds are fast.
 
-To create the drag-to-Applications disk image after building, run `./make-dmg.sh /path/to/SplashAudio.dmg`.
+To create the drag-to-Applications disk image after building, run `./make-dmg.sh /path/to/SplashAudio.dmg` from a macOS desktop session. If macOS asks to let your terminal control Finder, allow it so the script can save the window layout.
 
 ## One-time permissions
 
