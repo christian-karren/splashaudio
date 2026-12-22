@@ -68,11 +68,17 @@ final class StatusBarController {
     var onOpenMicrophoneSettings: (() -> Void)?
     var onRetryModel: (() -> Void)?
 
-    private let item: NSStatusItem
+    let item: NSStatusItem
     private let menu = NSMenu()
     private let warningBadge = WarningBadge()
     private lazy var splashGlyph = Self.makeSplashGlyph()
     private let statusMenuItem = NSMenuItem(title: "Starting…", action: nil, keyEquivalent: "")
+    private let finishSetupMenuItem = NSMenuItem(
+        title: "Finish Setup…", action: #selector(handleShowSetup), keyEquivalent: ""
+    )
+    private let showSetupMenuItem = NSMenuItem(
+        title: "Show Setup…", action: #selector(handleShowSetup), keyEquivalent: ""
+    )
     private let accessibilityMenuItem = NSMenuItem(
         title: "Open Accessibility Settings…",
         action: #selector(handleOpenAccessibility),
@@ -112,10 +118,9 @@ final class StatusBarController {
             let appearance = state.menuBarAppearance
             button.contentTintColor = appearance == .recording ? .systemRed : nil
             warningBadge.isHidden = appearance != .warning
-            item.menu = appearance == .warning ? nil : menu
-            button.target = self
-            button.action = appearance == .warning ? #selector(handleWarningClick) : nil
-            button.sendAction(on: appearance == .warning ? [.leftMouseUp, .rightMouseUp] : [.leftMouseUp])
+            finishSetupMenuItem.isHidden = appearance != .warning
+            finishSetupMenuItem.title = state == .hotkeyUnavailable ? "Fix Shortcut…" : "Finish Setup…"
+            showSetupMenuItem.isHidden = appearance == .warning
             button.setAccessibilityLabel("Splash Audio: \(state.title)")
             accessibilityMenuItem.isHidden = !showAccessibilitySettings
             microphoneMenuItem.isHidden = !showMicrophoneSettings
@@ -133,6 +138,9 @@ final class StatusBarController {
     }
 
     private func configureMenu() {
+        finishSetupMenuItem.target = self
+        finishSetupMenuItem.isHidden = true
+        menu.addItem(finishSetupMenuItem)
         menu.addItem(statusMenuItem)
         menu.addItem(.separator())
 
@@ -148,9 +156,8 @@ final class StatusBarController {
 
         menu.addItem(.separator())
 
-        let setup = NSMenuItem(title: "Show Setup…", action: #selector(handleShowSetup), keyEquivalent: "")
-        setup.target = self
-        menu.addItem(setup)
+        showSetupMenuItem.target = self
+        menu.addItem(showSetupMenuItem)
         let quit = NSMenuItem(title: "Quit Splash Audio", action: #selector(handleQuit), keyEquivalent: "q")
         quit.target = self
         menu.addItem(quit)
@@ -201,15 +208,6 @@ final class StatusBarController {
 
     @objc private func handleShowSetup() {
         onShowSetup?()
-    }
-
-    @objc private func handleWarningClick() {
-        if NSApp.currentEvent?.type == .rightMouseUp, let button = item.button {
-            let y = button.isFlipped ? button.bounds.maxY : button.bounds.minY
-            menu.popUp(positioning: nil, at: NSPoint(x: 0, y: y), in: button)
-        } else {
-            handleShowSetup()
-        }
     }
 
     @objc private func handleOpenAccessibility() {

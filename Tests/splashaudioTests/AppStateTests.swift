@@ -1,3 +1,4 @@
+import AppKit
 import XCTest
 @testable import splashaudio
 
@@ -53,6 +54,37 @@ final class AppStateTests: XCTestCase {
         XCTAssertEqual(AppState.loading("Starting").menuBarAppearance, .loading)
         XCTAssertEqual(AppState.recording.menuBarAppearance, .recording)
         XCTAssertEqual(AppState.transcribing.menuBarAppearance, .transcribing)
+    }
+
+    @MainActor
+    func testWarningKeepsNativeMenuAttachedAndPutsSetupFirst() async throws {
+        _ = NSApplication.shared
+        let statusBar = StatusBarController()
+        defer { NSStatusBar.system.removeStatusItem(statusBar.item) }
+        let menu = try XCTUnwrap(statusBar.item.menu)
+        var openedSetup = false
+        statusBar.onShowSetup = { openedSetup = true }
+
+        for (state, title) in [(AppState.needsAccessibility, "Finish Setup…"), (.hotkeyUnavailable, "Fix Shortcut…")] {
+            statusBar.setState(state)
+            await withCheckedContinuation { continuation in
+                DispatchQueue.main.async { continuation.resume() }
+            }
+            XCTAssertTrue(statusBar.item.menu === menu)
+            let first = try XCTUnwrap(menu.items.first)
+            XCTAssertFalse(first.isHidden)
+            XCTAssertEqual(first.title, title)
+        }
+        menu.performActionForItem(at: 0)
+        XCTAssertTrue(openedSetup)
+
+        statusBar.setState(.idle)
+        await withCheckedContinuation { continuation in
+            DispatchQueue.main.async { continuation.resume() }
+        }
+        XCTAssertTrue(statusBar.item.menu === menu)
+        XCTAssertTrue(try XCTUnwrap(menu.items.first).isHidden)
+        XCTAssertFalse(try XCTUnwrap(menu.item(withTitle: "Show Setup…")).isHidden)
     }
 
     func testModelProgressDistinguishesDownloadFromLoading() {
