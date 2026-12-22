@@ -8,11 +8,18 @@ Open source under the MIT license — fork it, change it, ship it.
 
 ## Requirements
 
-- macOS 14 (Sonoma) or later, Apple Silicon recommended
-- Xcode Command Line Tools (`xcode-select --install`)
-- ~500 MB free disk space for the default English model
+- macOS 14 (Sonoma) or later; the private download is for Apple silicon Macs
+- Internet access on first launch and ~500 MB free disk space for the default English model
+
+## Install the private Mac build
+
+1. Unzip the downloaded archive, quit any running copy of splashaudio, and move `splashaudio.app` to **Applications**. Replace the previous copy if prompted.
+2. Double-click the app. If macOS blocks this build, go to **System Settings → Privacy & Security**, scroll down to **Security**, and click **Open Anyway**. Only do this for a build you trust. The private build is ad-hoc signed, not notarized.
+3. Look for the splashaudio icon in the menu bar (there is no Dock icon). Follow the permission prompts and wait for the menu to say **Ready**.
 
 ## Build & install
+
+Building from source requires Xcode Command Line Tools (`xcode-select --install`); the private download doesn't.
 
 ```bash
 git clone https://github.com/christian-karren/splashaudio.git
@@ -26,12 +33,10 @@ The first build pulls WhisperKit from GitHub and compiles in release mode — a 
 
 ## One-time permissions
 
-macOS will prompt for some of these; others you must add manually.
+1. **Microphone**: Click **Allow** when prompted. If you declined, choose **Open Microphone Settings…** from the splashaudio menu and enable **splashaudio**.
+2. **Accessibility** (required for splashaudio to paste at the cursor): Choose **Open Accessibility Settings…** from the menu and enable **splashaudio**. If it's missing, click `+` and add `/Applications/splashaudio.app`.
 
-1. **Microphone**: System Settings → Privacy & Security → Microphone → enable **splashaudio**.
-2. **Accessibility** (required for the hotkey and auto-paste): System Settings → Privacy & Security → Accessibility → click `+` → add `/Applications/splashaudio.app` → toggle on.
-
-The menu-bar icon flips from yellow to ready as soon as Accessibility is granted — no relaunch needed.
+If macOS asks you to quit and reopen after a permission change, do so. If the menu says the shortcut is unavailable, free up **⌘⇧;** in the app using it and reopen splashaudio.
 
 ## Usage
 
@@ -41,7 +46,7 @@ The menu-bar icon flips from yellow to ready as soon as Accessibility is granted
 - If no speech is detected, nothing is pasted. The menu distinguishes no speech from a failed transcription.
 - Works in any app — including terminal apps like Terminal and iTerm.
 
-On first launch, splashaudio downloads the more accurate `small.en` model (~490 MB) to `~/Documents/huggingface/`. Wait until the menu says it's ready before dictating. Audio stays on your Mac.
+On first launch, splashaudio downloads the more accurate `small.en` model (~490 MB) to `~/Documents/huggingface/`. Setup can take a few minutes. If it fails, check your connection and available disk space, then choose **Retry Model Setup** from the menu. Audio stays on your Mac.
 
 ## How it works
 

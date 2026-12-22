@@ -11,14 +11,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var streamingTask: Task<String?, Error>?
     private var dictationHotkey = DictationHotkey()
 
-    private var modelReady = false
     private var accessibilityGranted = false
-    private var state: AppState = .loading("Loading model…")
+    private var microphoneGranted = false
+    private var hotkeyRegistered = false
+    private var permissionTimer: Timer?
+    private var state: AppState = .loading("Preparing model…")
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         statusBar = StatusBarController()
         statusBar.onQuit = { NSApp.terminate(nil) }
         statusBar.onOpenAccessibilitySettings = { Self.openAccessibilitySettings() }
+        statusBar.onOpenMicrophoneSettings = {
+            NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone")!)
+        }
+        statusBar.onRetryModel = { [weak self] in
+            guard let self, self.state == .modelFailed else { return }
+            self.loadModel()
+        }
 
         recorder = AudioRecorder()
         transcriber = Transcriber()
@@ -27,7 +36,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         hotkey = HotkeyManager()
         hotkey.onPress = { [weak self] time in
             guard let self else { return }
-            let action = self.dictationHotkey.press(at: time, canStart: self.canStartRecording)
+            self.refreshPermissions()
+            let action = self.dictationHotkey.press(at: time, canStart: self.presentedState.canStartRecording)
             self.handleHotkey(action)
         }
         hotkey.onRelease = { [weak self] time in
@@ -35,18 +45,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let action = self.dictationHotkey.release(at: time)
             self.handleHotkey(action)
         }
-        hotkey.register()
+        hotkeyRegistered = hotkey.register()
 
-        requestMicrophonePermission()
-        checkAccessibility()
+        refreshPermissions()
+        permissionTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
+            DispatchQueue.main.async { [weak self] in self?.refreshPermissions() }
+        }
+        Task { [weak self] in
+            if AVCaptureDevice.authorizationStatus(for: .audio) == .notDetermined {
+                _ = await AVCaptureDevice.requestAccess(for: .audio)
+            }
+            self?.promptForAccessibility()
+            self?.refreshPermissions()
+        }
+        loadModel()
+    }
+
+    private func loadModel() {
+        setState(.loading("Preparing model — first launch may take a few minutes"))
         Task { [weak self] in
             guard let self else { return }
             do {
                 try await self.transcriber.loadModel()
-                self.modelReady = true
                 self.setState(.idle)
             } catch {
-                self.setState(.error("Model failed to load"))
+                self.setState(.modelFailed)
                 NSLog("splashaudio: model load failed: \(error)")
             }
         }
@@ -58,46 +81,38 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func refreshState() {
-        statusBar.setState(accessibilityGranted ? state : .needsAccessibility)
+        statusBar.setState(
+            presentedState,
+            showAccessibilitySettings: !accessibilityGranted,
+            showMicrophoneSettings: !microphoneGranted
+        )
     }
 
-    private var accessibilityTimer: Timer?
+    private var presentedState: AppState {
+        state.resolvingSetup(
+            accessibilityGranted: accessibilityGranted,
+            microphoneGranted: microphoneGranted,
+            hotkeyRegistered: hotkeyRegistered
+        )
+    }
 
-    private func checkAccessibility() {
-        // Prompt the user the FIRST time only. Re-prompting steals focus from
-        // System Settings and prevents them from finishing the toggle.
+    private func promptForAccessibility() {
         let opts = [kAXTrustedCheckOptionPrompt.takeRetainedValue() as String: true] as CFDictionary
-        accessibilityGranted = AXIsProcessTrustedWithOptions(opts)
-        refreshState()
+        _ = AXIsProcessTrustedWithOptions(opts)
+    }
 
-        if !accessibilityGranted {
-            // Silent poll — AXIsProcessTrusted() does not prompt.
-            accessibilityTimer?.invalidate()
-            accessibilityTimer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] timer in
-                guard self != nil else { timer.invalidate(); return }
-                guard AXIsProcessTrusted() else { return }
-                timer.invalidate()
-                DispatchQueue.main.async { [weak self] in
-                    guard let self else { return }
-                    self.accessibilityGranted = true
-                    self.refreshState()
-                    self.accessibilityTimer = nil
-                }
-            }
-        }
+    private func refreshPermissions() {
+        let accessibility = AXIsProcessTrusted()
+        let microphone = AVCaptureDevice.authorizationStatus(for: .audio) == .authorized
+        guard accessibilityGranted != accessibility || microphoneGranted != microphone else { return }
+        accessibilityGranted = accessibility
+        microphoneGranted = microphone
+        refreshState()
     }
 
     static func openAccessibilitySettings() {
         let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!
         NSWorkspace.shared.open(url)
-    }
-
-    private var canStartRecording: Bool {
-        guard modelReady, accessibilityGranted else { return false }
-        switch state {
-        case .idle, .noSpeech, .error: return true
-        case .loading, .needsAccessibility, .transcribing, .recording: return false
-        }
     }
 
     private func handleHotkey(_ action: DictationHotkey.Action?) {
@@ -171,13 +186,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        permissionTimer?.invalidate()
         streamingTask?.cancel()
         if let url = recorder?.stop()?.audioURL {
             try? FileManager.default.removeItem(at: url)
         }
-    }
-
-    private func requestMicrophonePermission() {
-        AVCaptureDevice.requestAccess(for: .audio) { _ in }
     }
 }

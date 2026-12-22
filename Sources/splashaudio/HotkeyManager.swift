@@ -8,7 +8,7 @@ final class HotkeyManager {
     private var hotKeyRef: EventHotKeyRef?
     private var handlerRef: EventHandlerRef?
 
-    func register() {
+    func register() -> Bool {
         let keyID = EventHotKeyID(signature: fourCharCode("SPLA"), id: 1)
         // Cmd+Shift+; — Cmd+Option+Space is reserved by Spotlight on macOS and
         // gets intercepted by the OS before reaching our handler.
@@ -25,7 +25,7 @@ final class HotkeyManager {
         )
         guard registerStatus == noErr else {
             NSLog("splashaudio: failed to register hotkey (status \(registerStatus))")
-            return
+            return false
         }
         let eventSpecs = [
             EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: OSType(kEventHotKeyPressed)),
@@ -66,9 +66,10 @@ final class HotkeyManager {
             if let hotKeyRef { UnregisterEventHotKey(hotKeyRef) }
             hotKeyRef = nil
             NSLog("splashaudio: failed to install hotkey handler (status \(handlerStatus))")
-            return
+            return false
         }
         NSLog("splashaudio: hotkey ⌘⇧; registered")
+        return true
     }
 
     deinit {
