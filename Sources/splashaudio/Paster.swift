@@ -15,6 +15,11 @@ final class Paster {
         self.sendPaste = sendPaste
     }
 
+    static var hasExternalPasteTarget: Bool {
+        guard let active = NSWorkspace.shared.frontmostApplication else { return false }
+        return active.processIdentifier != ProcessInfo.processInfo.processIdentifier
+    }
+
     func paste(_ text: String) async -> Bool {
         let savedItems = snapshotPasteboard()
 
@@ -39,6 +44,7 @@ final class Paster {
     }
 
     private static func sendCommandV() -> Bool {
+        guard hasExternalPasteTarget else { return false }
         let source = CGEventSource(stateID: .combinedSessionState)
         let keyCode = CGKeyCode(kVK_ANSI_V)
 

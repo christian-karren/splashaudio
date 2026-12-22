@@ -69,7 +69,7 @@ final class SetupWindowController: NSWindowController, NSWindowDelegate {
         status.stringValue = state.title
         permissions.stringValue = "Microphone: \(microphoneGranted ? "Allowed" : "Needed")    Accessibility: \(accessibilityGranted ? "Allowed" : "Needed")"
         shortcut.stringValue = hotkeyRegistered
-            ? "Shortcut: Hold ⌘⇧; to dictate, or tap it for hands-free recording."
+            ? "In another app’s text field, hold ⌘⇧; to dictate or tap it for hands-free recording."
             : "Shortcut ⌘⇧; is unavailable. Change the other app’s shortcut, then reopen Splash Audio."
         errorDetail = state.modelFailureDetail
         retryButton.isHidden = errorDetail == nil

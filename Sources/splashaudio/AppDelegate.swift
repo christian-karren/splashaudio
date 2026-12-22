@@ -40,7 +40,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         hotkey.onPress = { [weak self] time in
             guard let self else { return }
             self.refreshPermissions()
-            let action = self.dictationHotkey.press(at: time, canStart: self.presentedState.canStartRecording)
+            let canStart = self.presentedState.canStartRecording && Paster.hasExternalPasteTarget
+            let action = self.dictationHotkey.press(at: time, canStart: canStart)
             self.handleHotkey(action)
         }
         hotkey.onRelease = { [weak self] time in
