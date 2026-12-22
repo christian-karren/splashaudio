@@ -73,21 +73,33 @@ actor Transcriber {
             } catch {
                 throw ModelLoadFailure(folder: modelFolder, underlying: error)
             }
+        }, downloadTokenizer: { modelFolder in
+            onProgress(.loading)
+            let variant: ModelVariant = model == "openai_whisper-base.en" ? .baseEn : .smallEn
+            _ = try await ModelUtilities.loadTokenizer(for: variant, tokenizerFolder: modelFolder)
         })
     }
 
     static func loadModel<Model>(
-        variant: String, cache: URL, download: () async throws -> URL, load: (URL) async throws -> Model
+        variant: String, cache: URL, download: () async throws -> URL, load: (URL) async throws -> Model,
+        downloadTokenizer: (URL) async throws -> Void
     ) async throws -> Model {
         let folder = cache.appendingPathComponent("models/\(modelRepository)/\(variant)", isDirectory: true)
-        guard hasCompleteModel(in: folder) else {
-            return try await load(download())
+        let missing = try removeInvalidFiles(modelFiles(in: folder), validating: isNonemptyFile)
+        guard !missing else {
+            let downloaded = try await download()
+            try await prepareTokenizer(in: downloaded, variant: variant, download: downloadTokenizer)
+            return try await load(downloaded)
         }
+        try await prepareTokenizer(in: folder, variant: variant, download: downloadTokenizer)
         do {
             return try await load(folder)
         } catch {
             try Task.checkCancellation()
-            return try await replaceModel(in: folder, download: download, load: load)
+            return try await replaceModel(in: folder, download: download) { downloaded in
+                try await prepareTokenizer(in: downloaded, variant: variant, download: downloadTokenizer)
+                return try await load(downloaded)
+            }
         }
     }
 
@@ -110,18 +122,54 @@ actor Transcriber {
         return model
     }
 
-    private static func hasCompleteModel(in folder: URL) -> Bool {
+    private static func modelFiles(in folder: URL) -> [URL] {
         let components = ["AudioEncoder", "MelSpectrogram", "TextDecoder"]
-        return components.allSatisfy { component in
+        return components.flatMap { component in
             let model = ModelUtilities.detectModelURL(inFolder: folder, named: component)
             var compiledFiles = ["coremldata.bin", "model.mil", "metadata.json", "weights/weight.bin", "analytics/coremldata.bin"]
             if component != "MelSpectrogram" { compiledFiles.append("model.mlmodel") }
-            let files = model.pathExtension == "mlmodelc" ? compiledFiles.map { model.appendingPathComponent($0) } : [model]
-            return files.allSatisfy { file in
-                guard let values = try? file.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey]) else { return false }
-                return values.isRegularFile == true && (values.fileSize ?? 0) > 0
+            return model.pathExtension == "mlmodelc" ? compiledFiles.map { model.appendingPathComponent($0) } : [model]
+        }
+    }
+
+    private static func prepareTokenizer(in modelFolder: URL, variant: String, download: (URL) async throws -> Void) async throws {
+        let tokenizer = variant.replacingOccurrences(of: "openai_", with: "", options: .anchored)
+        let repoFolder = modelFolder.appendingPathComponent("models/openai/\(tokenizer)", isDirectory: true)
+        let names = ["tokenizer.json", "tokenizer_config.json", "config.json"]
+        let repoFiles = names.map { repoFolder.appendingPathComponent($0) }
+        let repoIncomplete = try removeInvalidFiles(repoFiles, validating: isJSONFile)
+        if !repoIncomplete { return }
+
+        let bundledFiles = names.map { modelFolder.appendingPathComponent($0) }
+        if bundledFiles.allSatisfy(isJSONFile) {
+            // WhisperKit prefers the repo-based cache whenever its tokenizer.json exists.
+            if FileManager.default.fileExists(atPath: repoFiles[0].path) {
+                try FileManager.default.removeItem(at: repoFiles[0])
+            }
+            return
+        }
+        try await download(modelFolder)
+    }
+
+    private static func removeInvalidFiles(_ urls: [URL], validating isValid: (URL) -> Bool) throws -> Bool {
+        var missing = false
+        for url in urls where !isValid(url) {
+            missing = true
+            if FileManager.default.fileExists(atPath: url.path) {
+                try FileManager.default.removeItem(at: url)
             }
         }
+        return missing
+    }
+
+    private static func isNonemptyFile(_ file: URL) -> Bool {
+        guard let values = try? file.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey]) else { return false }
+        return values.isRegularFile == true && (values.fileSize ?? 0) > 0
+    }
+
+    private static func isJSONFile(_ file: URL) -> Bool {
+        guard isNonemptyFile(file), let data = try? Data(contentsOf: file) else { return false }
+        return (try? JSONSerialization.jsonObject(with: data)) is [String: Any]
     }
 
     func transcribe(audioURL: URL) async throws -> String? {

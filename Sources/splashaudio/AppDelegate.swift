@@ -3,6 +3,7 @@ import AVFoundation
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
+    private var instanceLock: InstanceLock?
     private var statusBar: StatusBarController!
     private var hotkey: HotkeyManager!
     private var recorder: AudioRecorder!
@@ -12,8 +13,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var dictationHotkey = DictationHotkey()
 
     private var accessibilityGranted = false
-    private var microphoneGranted = false
+    private var microphoneStatus: AVAuthorizationStatus = .notDetermined
+    private var microphoneGranted: Bool { microphoneStatus == .authorized }
     private var hotkeyRegistered = false
+    private var hasTriedDictation = UserDefaults.standard.bool(forKey: "HasTriedDictation")
     private var permissionTimer: Timer?
     private var setupWindow: SetupWindowController?
     private var state: AppState = .loading("Preparing model…")
@@ -23,7 +26,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     )
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        if redirectToRunningInstance() { return }
+        guard claimPrimaryInstance() else { return }
 
         statusBar = StatusBarController()
         statusBar.onQuit = { NSApp.terminate(nil) }
@@ -65,23 +68,57 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return false
     }
 
-    private func redirectToRunningInstance() -> Bool {
-        guard let identifier = Bundle.main.bundleIdentifier else { return false }
+    private func claimPrimaryInstance() -> Bool {
+        guard let identifier = Bundle.main.bundleIdentifier else { return true }
+        do {
+            instanceLock = try InstanceLock.acquire(identifier: identifier)
+        } catch {
+            let alert = NSAlert()
+            alert.messageText = "Splash Audio couldn’t start"
+            alert.informativeText = error.localizedDescription
+            alert.runModal()
+            NSApp.terminate(nil)
+            return false
+        }
+
         let current = NSRunningApplication.current
-        let running = NSRunningApplication.runningApplications(withBundleIdentifier: identifier).first { app in
-            guard app != current, !app.isTerminated else { return false }
-            if let earlier = app.launchDate, let later = current.launchDate, earlier != later {
-                return earlier < later
+        var otherInstances = NSRunningApplication.runningApplications(withBundleIdentifier: identifier).filter {
+            $0 != current && !$0.isTerminated
+        }
+        if instanceLock != nil {
+            otherInstances = otherInstances.filter {
+                guard Self.launchedBefore($0, current), let url = $0.bundleURL,
+                      let version = Bundle(url: url)?.object(forInfoDictionaryKey: "CFBundleVersion") as? String,
+                      let build = Int(version) else { return false }
+                return build < 6
             }
-            return app.processIdentifier < current.processIdentifier
+            if otherInstances.isEmpty { return true }
         }
-        guard let running, let url = running.bundleURL else { return false }
-        running.activate()
-        NSWorkspace.shared.openApplication(at: url, configuration: NSWorkspace.OpenConfiguration()) { _, error in
-            if let error { NSLog("splashaudio: couldn't reopen the running application: \(error)") }
+        let running = otherInstances.min(by: Self.launchedBefore)
+        instanceLock = nil
+        DispatchQueue.main.async {
+            guard let running else {
+                NSApp.terminate(nil)
+                return
+            }
+            running.activate()
+            if let url = running.bundleURL {
+                NSWorkspace.shared.openApplication(at: url, configuration: NSWorkspace.OpenConfiguration()) { _, error in
+                    if let error { NSLog("splashaudio: couldn't reopen the running application: \(error)") }
+                    DispatchQueue.main.async { NSApp.terminate(nil) }
+                }
+            } else {
+                NSApp.terminate(nil)
+            }
         }
-        NSApp.terminate(nil)
-        return true
+        return false
+    }
+
+    private static func launchedBefore(_ lhs: NSRunningApplication, _ rhs: NSRunningApplication) -> Bool {
+        if let earlier = lhs.launchDate, let later = rhs.launchDate, earlier != later {
+            return earlier < later
+        }
+        return lhs.processIdentifier < rhs.processIdentifier
     }
 
     private func showSetup() {
@@ -170,12 +207,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             showAccessibilitySettings: !accessibilityGranted,
             showMicrophoneSettings: !microphoneGranted
         )
-        setupWindow?.setState(
-            presentedState,
+        setupWindow?.setProgress(OnboardingProgress(
+            state: state,
+            microphoneStatus: microphoneStatus,
             accessibilityGranted: accessibilityGranted,
-            microphoneGranted: microphoneGranted,
-            hotkeyRegistered: hotkeyRegistered
-        )
+            hotkeyRegistered: hotkeyRegistered,
+            hasTriedDictation: hasTriedDictation
+        ))
     }
 
     private var presentedState: AppState {
@@ -188,10 +226,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func refreshPermissions() {
         let accessibility = AXIsProcessTrusted()
-        let microphone = AVCaptureDevice.authorizationStatus(for: .audio) == .authorized
-        guard accessibilityGranted != accessibility || microphoneGranted != microphone else { return }
+        let microphone = AVCaptureDevice.authorizationStatus(for: .audio)
+        guard accessibilityGranted != accessibility || microphoneStatus != microphone else { return }
         accessibilityGranted = accessibility
-        microphoneGranted = microphone
+        microphoneStatus = microphone
         refreshState()
     }
 
@@ -256,6 +294,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     return
                 }
                 if await paster.paste(text) {
+                    if !hasTriedDictation {
+                        hasTriedDictation = true
+                        UserDefaults.standard.set(true, forKey: "HasTriedDictation")
+                    }
                     setState(.idle)
                 } else {
                     setState(.error("Couldn't paste transcription — try again"))
