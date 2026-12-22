@@ -38,7 +38,7 @@ To create the drag-to-Applications disk image after building, run `./make-dmg.sh
 1. **Microphone**: Choose **Open Microphone Settings…** in the setup window or menu, then click **Allow** in the macOS prompt. If you previously declined, the same button opens System Settings, where you can enable **Splash Audio**.
 2. **Accessibility** (required for Splash Audio to paste at the cursor): Choose **Open Accessibility Settings…** in the setup window or menu and enable **Splash Audio**. If it's missing, click `+` and add `/Applications/Splash Audio.app`.
 
-If macOS asks you to quit and reopen after a permission change, do so. If the menu says the shortcut is unavailable, free up **⌘⇧;** in the app using it and reopen splashaudio.
+If macOS asks you to quit and reopen after a permission change, do so. If the menu says the shortcut is unavailable, free up **⌘⇧;** in the app using it. Splash Audio retries automatically, or you can click **Try Again** in Setup.
 
 ## Usage
 

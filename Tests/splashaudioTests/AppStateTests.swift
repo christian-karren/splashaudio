@@ -45,6 +45,29 @@ final class AppStateTests: XCTestCase {
         XCTAssertEqual(blocked.trialDetail, AppState.hotkeyUnavailable.title)
     }
 
+    func testRetryRestoresReadyAfterShortcutConflictWithoutRegisteringTwice() {
+        var registration = HotkeyRegistration()
+        var shortcutAvailable = false
+        var attempts = 0
+        func register() -> Bool {
+            attempts += 1
+            return shortcutAvailable
+        }
+
+        XCTAssertFalse(registration.attempt(register))
+        XCTAssertEqual(AppState.idle.resolvingSetup(
+            accessibilityGranted: true, microphoneGranted: true, hotkeyRegistered: registration.isRegistered
+        ), .hotkeyUnavailable)
+
+        shortcutAvailable = true
+        XCTAssertTrue(registration.attempt(register))
+        XCTAssertEqual(AppState.idle.resolvingSetup(
+            accessibilityGranted: true, microphoneGranted: true, hotkeyRegistered: registration.isRegistered
+        ), .idle)
+        XCTAssertFalse(registration.attempt(register))
+        XCTAssertEqual(attempts, 2)
+    }
+
     func testMenuBarAppearanceKeepsWarningsOnTheSplashGlyph() {
         for state in [AppState.modelFailed("Offline"), .needsAccessibility, .needsMicrophone, .hotkeyUnavailable, .error("Paste failed")] {
             XCTAssertEqual(state.menuBarAppearance, .warning)

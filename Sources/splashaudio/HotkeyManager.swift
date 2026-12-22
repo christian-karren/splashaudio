@@ -1,6 +1,16 @@
 import AppKit
 import Carbon.HIToolbox
 
+struct HotkeyRegistration {
+    private(set) var isRegistered = false
+
+    mutating func attempt(_ register: () -> Bool) -> Bool {
+        guard !isRegistered, register() else { return false }
+        isRegistered = true
+        return true
+    }
+}
+
 final class HotkeyManager {
     var onPress: (@MainActor (Double) -> Void)?
     var onRelease: (@MainActor (Double) -> Void)?
@@ -8,7 +18,7 @@ final class HotkeyManager {
     private var hotKeyRef: EventHotKeyRef?
     private var handlerRef: EventHandlerRef?
 
-    func register() -> Bool {
+    func register(reportFailure: Bool) -> Bool {
         let keyID = EventHotKeyID(signature: fourCharCode("SPLA"), id: 1)
         // Cmd+Shift+; — Cmd+Option+Space is reserved by Spotlight on macOS and
         // gets intercepted by the OS before reaching our handler.
@@ -24,7 +34,7 @@ final class HotkeyManager {
             &hotKeyRef
         )
         guard registerStatus == noErr else {
-            NSLog("splashaudio: failed to register hotkey (status \(registerStatus))")
+            if reportFailure { NSLog("splashaudio: failed to register hotkey (status \(registerStatus))") }
             return false
         }
         let eventSpecs = [
@@ -65,7 +75,7 @@ final class HotkeyManager {
         guard handlerStatus == noErr else {
             if let hotKeyRef { UnregisterEventHotKey(hotKeyRef) }
             hotKeyRef = nil
-            NSLog("splashaudio: failed to install hotkey handler (status \(handlerStatus))")
+            if reportFailure { NSLog("splashaudio: failed to install hotkey handler (status \(handlerStatus))") }
             return false
         }
         NSLog("splashaudio: hotkey ⌘⇧; registered")

@@ -52,6 +52,7 @@ final class SetupWindowController: NSWindowController, NSWindowDelegate {
     var onOpenMicrophoneSettings: (() -> Void)?
     var onOpenAccessibilitySettings: (() -> Void)?
     var onRetryModel: (() -> Void)?
+    var onRetryHotkey: (() -> Void)?
     var onInstall: (() -> Void)?
     var onClose: (() -> Void)?
 
@@ -63,11 +64,12 @@ final class SetupWindowController: NSWindowController, NSWindowDelegate {
     private lazy var accessibilityButton = NSButton(title: "Open Accessibility Settings…", target: self, action: #selector(openAccessibilitySettings))
     private lazy var retryButton = NSButton(title: "Retry Model Setup", target: self, action: #selector(retryModel))
     private lazy var detailsButton = NSButton(title: "Error Details…", target: self, action: #selector(showError))
+    private lazy var retryHotkeyButton = NSButton(title: "Try Again", target: self, action: #selector(retryHotkey))
     private var errorDetail: String?
 
     init(offersInstall: Bool) {
         let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 530, height: offersInstall ? 430 : 395),
+            contentRect: NSRect(x: 0, y: 0, width: 530, height: offersInstall ? 460 : 425),
             styleMask: [.titled, .closable],
             backing: .buffered,
             defer: false
@@ -87,8 +89,10 @@ final class SetupWindowController: NSWindowController, NSWindowDelegate {
         accessibility.addButton(accessibilityButton)
         model.addButton(retryButton)
         model.addButton(detailsButton)
+        trial.addButton(retryHotkeyButton)
         retryButton.isHidden = true
         detailsButton.isHidden = true
+        retryHotkeyButton.isHidden = true
 
         let installButton = NSButton(title: "Install in Applications…", target: self, action: #selector(install))
         let rows = [microphone, accessibility, model, trial]
@@ -140,11 +144,13 @@ final class SetupWindowController: NSWindowController, NSWindowDelegate {
         detailsButton.isHidden = errorDetail == nil
 
         trial.update(complete: progress.trialComplete, detail: progress.trialDetail)
+        retryHotkeyButton.isHidden = progress.hotkeyRegistered
     }
 
     @objc private func openMicrophoneSettings() { onOpenMicrophoneSettings?() }
     @objc private func openAccessibilitySettings() { onOpenAccessibilitySettings?() }
     @objc private func retryModel() { onRetryModel?() }
+    @objc private func retryHotkey() { onRetryHotkey?() }
     @objc private func install() { onInstall?() }
 
     @objc private func showError() {

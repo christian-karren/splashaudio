@@ -15,7 +15,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var accessibilityGranted = false
     private var microphoneStatus: AVAuthorizationStatus = .notDetermined
     private var microphoneGranted: Bool { microphoneStatus == .authorized }
-    private var hotkeyRegistered = false
+    private var hotkeyRegistration = HotkeyRegistration()
     private var hasTriedDictation = UserDefaults.standard.bool(forKey: "HasTriedDictation")
     private var permissionTimer: Timer?
     private var setupWindow: SetupWindowController?
@@ -52,20 +52,36 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let action = self.dictationHotkey.release(at: time)
             self.handleHotkey(action)
         }
-        hotkeyRegistered = hotkey.register()
+        retryHotkeyRegistration()
 
         refreshPermissions()
         loadModel()
         showSetup()
         permissionTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
-            DispatchQueue.main.async { [weak self] in self?.refreshPermissions() }
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                self.refreshPermissions()
+                if self.presentedState == .hotkeyUnavailable {
+                    self.retryHotkeyRegistration(reportFailure: false)
+                }
+            }
         }
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         guard statusBar != nil else { return false }
+        retryHotkeyRegistration(reportFailure: false)
         showSetup()
         return false
+    }
+
+    func applicationDidBecomeActive(_ notification: Notification) {
+        retryHotkeyRegistration(reportFailure: false)
+    }
+
+    private func retryHotkeyRegistration(reportFailure: Bool = true) {
+        guard let hotkey, hotkeyRegistration.attempt({ hotkey.register(reportFailure: reportFailure) }) else { return }
+        refreshState()
     }
 
     private func claimPrimaryInstance() -> Bool {
@@ -127,6 +143,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             controller.onOpenAccessibilitySettings = { Self.openAccessibilitySettings() }
             controller.onOpenMicrophoneSettings = { [weak self] in self?.requestMicrophoneAccess() }
             controller.onRetryModel = { [weak self] in self?.retryModel() }
+            controller.onRetryHotkey = { [weak self] in self?.retryHotkeyRegistration() }
             controller.onInstall = { [weak self] in self?.installInApplications() }
             controller.onClose = { NSApp.setActivationPolicy(.accessory) }
             setupWindow = controller
@@ -211,7 +228,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             state: state,
             microphoneStatus: microphoneStatus,
             accessibilityGranted: accessibilityGranted,
-            hotkeyRegistered: hotkeyRegistered,
+            hotkeyRegistered: hotkeyRegistration.isRegistered,
             hasTriedDictation: hasTriedDictation
         ))
     }
@@ -220,7 +237,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         state.resolvingSetup(
             accessibilityGranted: accessibilityGranted,
             microphoneGranted: microphoneGranted,
-            hotkeyRegistered: hotkeyRegistered
+            hotkeyRegistered: hotkeyRegistration.isRegistered
         )
     }
 

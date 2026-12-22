@@ -18,7 +18,7 @@ enum AppState: Equatable {
         case .modelFailed: return "Model setup failed — see Error Details and retry"
         case .needsAccessibility: return "Needs Accessibility permission"
         case .needsMicrophone: return "Needs Microphone permission"
-        case .hotkeyUnavailable: return "⌘⇧; is in use — change the other app’s shortcut, then reopen Splash Audio"
+        case .hotkeyUnavailable: return "⌘⇧; is in use — free it in the other app, then click Try Again in Setup."
         case .idle: return "Ready — ⌘⇧; to dictate"
         case .recording: return "Recording — release or tap ⌘⇧; to stop"
         case .transcribing: return "Transcribing…"
@@ -174,27 +174,30 @@ final class StatusBarController {
 
     private static func makeSplashGlyph() -> NSImage {
         let image = NSImage(size: NSSize(width: 18, height: 18), flipped: false) { _ in
+            NSColor.black.setFill()
             NSColor.black.setStroke()
-            let mic = NSBezierPath(roundedRect: NSRect(x: 6.5, y: 7.75, width: 5, height: 8.5), xRadius: 2.5, yRadius: 2.5)
-            mic.lineWidth = 1.4
-            mic.stroke()
+            let mic = NSBezierPath(roundedRect: NSRect(x: 6.25, y: 7.5, width: 5.5, height: 9.5), xRadius: 2.75, yRadius: 2.75)
+            mic.windingRule = .evenOdd
+            for y in [10.0, 11.7, 13.4] {
+                mic.appendRoundedRect(NSRect(x: 7.2, y: y, width: 3.6, height: 0.8), xRadius: 0.4, yRadius: 0.4)
+            }
+            mic.fill()
 
             let lines = NSBezierPath()
-            lines.lineWidth = 1.4
+            lines.lineWidth = 1.25
             lines.lineCapStyle = .round
-            lines.move(to: NSPoint(x: 4.25, y: 10))
+            lines.move(to: NSPoint(x: 4.25, y: 11))
             lines.line(to: NSPoint(x: 4.25, y: 9.5))
             lines.curve(to: NSPoint(x: 9, y: 5.25), controlPoint1: NSPoint(x: 4.25, y: 7), controlPoint2: NSPoint(x: 6.5, y: 5.25))
             lines.curve(to: NSPoint(x: 13.75, y: 9.5), controlPoint1: NSPoint(x: 11.5, y: 5.25), controlPoint2: NSPoint(x: 13.75, y: 7))
-            lines.line(to: NSPoint(x: 13.75, y: 10))
+            lines.line(to: NSPoint(x: 13.75, y: 11))
             lines.move(to: NSPoint(x: 9, y: 5.25))
-            lines.line(to: NSPoint(x: 9, y: 2))
-            lines.move(to: NSPoint(x: 6, y: 2))
-            lines.line(to: NSPoint(x: 12, y: 2))
-            lines.move(to: NSPoint(x: 1.25, y: 4))
-            lines.curve(to: NSPoint(x: 4.6, y: 5.7), controlPoint1: NSPoint(x: 2.3, y: 4), controlPoint2: NSPoint(x: 3.5, y: 5.7))
-            lines.move(to: NSPoint(x: 13.4, y: 5.7))
-            lines.curve(to: NSPoint(x: 16.75, y: 7.4), controlPoint1: NSPoint(x: 14.5, y: 5.7), controlPoint2: NSPoint(x: 15.7, y: 7.4))
+            lines.line(to: NSPoint(x: 9, y: 3.55))
+            for offset in [0.0, -2.25] {
+                lines.move(to: NSPoint(x: 1, y: 4.6 + offset))
+                lines.curve(to: NSPoint(x: 8, y: 3.5 + offset), controlPoint1: NSPoint(x: 3.5, y: 6.3 + offset), controlPoint2: NSPoint(x: 5.3, y: 3 + offset))
+                lines.curve(to: NSPoint(x: 17, y: 6 + offset), controlPoint1: NSPoint(x: 11.5, y: 3.6 + offset), controlPoint2: NSPoint(x: 14.1, y: 8.1 + offset))
+            }
             lines.stroke()
             return true
         }
