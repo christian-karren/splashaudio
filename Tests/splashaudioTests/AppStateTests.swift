@@ -21,13 +21,14 @@ final class AppStateTests: XCTestCase {
     }
 
     func testSetupWarningsDoNotHideModelProgressOrFailure() {
-        for original in [AppState.loading("Preparing model…"), .modelFailed, .recording, .transcribing] {
+        for original in [AppState.loading("Preparing model…"), .modelFailed("Network unavailable"), .recording, .transcribing] {
             let state = original.resolvingSetup(
                 accessibilityGranted: false,
                 microphoneGranted: false,
                 hotkeyRegistered: false
             )
             XCTAssertEqual(state, original)
+            XCTAssertEqual(state.modelFailureDetail, original.modelFailureDetail)
             XCTAssertFalse(state.canStartRecording)
         }
     }

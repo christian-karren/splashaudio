@@ -20,7 +20,7 @@ final class HotkeyManager {
             modifiers,
             keyID,
             GetApplicationEventTarget(),
-            0,
+            UInt32(kEventHotKeyExclusive),
             &hotKeyRef
         )
         guard registerStatus == noErr else {

@@ -17,8 +17,13 @@ actor Transcriber {
         let model = UserDefaults.standard.string(forKey: "DictationModel") == "base.en"
             ? "openai_whisper-base.en"
             : "openai_whisper-small.en"
+        let support = try FileManager.default.url(
+            for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true
+        )
+        let cache = support.appendingPathComponent("Splash Audio", isDirectory: true)
         let config = WhisperKitConfig(
             model: model,
+            downloadBase: cache,
             verbose: false,
             logLevel: .error,
             load: true

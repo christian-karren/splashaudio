@@ -15,19 +15,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var microphoneGranted = false
     private var hotkeyRegistered = false
     private var permissionTimer: Timer?
+    private var setupWindow: SetupWindowController?
     private var state: AppState = .loading("Preparing model…")
+    private let installation = AppInstallation(
+        source: Bundle.main.bundleURL,
+        applicationsDirectory: URL(fileURLWithPath: "/Applications", isDirectory: true)
+    )
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        if redirectToRunningInstance() { return }
+
         statusBar = StatusBarController()
         statusBar.onQuit = { NSApp.terminate(nil) }
+        statusBar.onShowSetup = { [weak self] in self?.showSetup() }
         statusBar.onOpenAccessibilitySettings = { Self.openAccessibilitySettings() }
-        statusBar.onOpenMicrophoneSettings = {
-            NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone")!)
-        }
-        statusBar.onRetryModel = { [weak self] in
-            guard let self, self.state == .modelFailed else { return }
-            self.loadModel()
-        }
+        statusBar.onOpenMicrophoneSettings = { [weak self] in self?.requestMicrophoneAccess() }
+        statusBar.onRetryModel = { [weak self] in self?.retryModel() }
 
         recorder = AudioRecorder()
         transcriber = Transcriber()
@@ -48,16 +51,83 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         hotkeyRegistered = hotkey.register()
 
         refreshPermissions()
+        loadModel()
+        if installation.canOfferInstall || ProcessInfo.processInfo.arguments.contains("--show-setup")
+            || !UserDefaults.standard.bool(forKey: "HasShownSetup") {
+            DispatchQueue.main.async { [weak self] in
+                self?.showSetup()
+                UserDefaults.standard.set(true, forKey: "HasShownSetup")
+            }
+        }
         permissionTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
             DispatchQueue.main.async { [weak self] in self?.refreshPermissions() }
         }
-        Task { [weak self] in
-            if AVCaptureDevice.authorizationStatus(for: .audio) == .notDetermined {
-                _ = await AVCaptureDevice.requestAccess(for: .audio)
+    }
+
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        showSetup()
+        return false
+    }
+
+    private func redirectToRunningInstance() -> Bool {
+        guard let identifier = Bundle.main.bundleIdentifier else { return false }
+        let current = NSRunningApplication.current
+        let running = NSRunningApplication.runningApplications(withBundleIdentifier: identifier).first { app in
+            guard app != current, !app.isTerminated else { return false }
+            if let earlier = app.launchDate, let later = current.launchDate, earlier != later {
+                return earlier < later
             }
-            self?.promptForAccessibility()
-            self?.refreshPermissions()
+            return app.processIdentifier < current.processIdentifier
         }
+        guard let running, let url = running.bundleURL else { return false }
+        running.activate()
+        NSWorkspace.shared.openApplication(at: url, configuration: NSWorkspace.OpenConfiguration()) { _, error in
+            if let error { NSLog("splashaudio: couldn't reopen the running application: \(error)") }
+        }
+        NSApp.terminate(nil)
+        return true
+    }
+
+    private func showSetup() {
+        if setupWindow == nil {
+            let controller = SetupWindowController(offersInstall: installation.canOfferInstall)
+            controller.onOpenAccessibilitySettings = { Self.openAccessibilitySettings() }
+            controller.onOpenMicrophoneSettings = { [weak self] in self?.requestMicrophoneAccess() }
+            controller.onRetryModel = { [weak self] in self?.retryModel() }
+            controller.onInstall = { [weak self] in self?.installInApplications() }
+            controller.onClose = { NSApp.setActivationPolicy(.accessory) }
+            setupWindow = controller
+        }
+        refreshState()
+        NSApp.setActivationPolicy(.regular)
+        NSApp.activate()
+        setupWindow?.window?.orderFrontRegardless()
+        setupWindow?.window?.makeKeyAndOrderFront(nil)
+    }
+
+    private func installInApplications() {
+        guard let window = setupWindow?.window else { return }
+        let alert = NSAlert()
+        alert.messageText = installation.replacesExistingApp
+            ? "Replace the older copy in Applications?" : "Copy Splash Audio to Applications?"
+        alert.informativeText = "Splash Audio will reopen from Applications. The copy you opened will not be deleted."
+        alert.addButton(withTitle: installation.replacesExistingApp ? "Replace" : "Copy")
+        alert.addButton(withTitle: "Cancel")
+        alert.beginSheetModal(for: window) { [weak self] response in
+            guard let self, response == .alertFirstButtonReturn else { return }
+            do {
+                try self.installation.install()
+                try self.installation.reopenWhenCurrentAppExits()
+                NSApp.terminate(nil)
+            } catch {
+                let failure = NSAlert(error: error)
+                failure.beginSheetModal(for: window)
+            }
+        }
+    }
+
+    private func retryModel() {
+        guard state.modelFailureDetail != nil else { return }
         loadModel()
     }
 
@@ -69,7 +139,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 try await self.transcriber.loadModel()
                 self.setState(.idle)
             } catch {
-                self.setState(.modelFailed)
+                self.setState(.modelFailed(error.localizedDescription))
                 NSLog("splashaudio: model load failed: \(error)")
             }
         }
@@ -81,10 +151,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func refreshState() {
+        let presentedState = presentedState
         statusBar.setState(
             presentedState,
             showAccessibilitySettings: !accessibilityGranted,
             showMicrophoneSettings: !microphoneGranted
+        )
+        setupWindow?.setState(
+            presentedState,
+            accessibilityGranted: accessibilityGranted,
+            microphoneGranted: microphoneGranted,
+            hotkeyRegistered: hotkeyRegistered
         )
     }
 
@@ -94,11 +171,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             microphoneGranted: microphoneGranted,
             hotkeyRegistered: hotkeyRegistered
         )
-    }
-
-    private func promptForAccessibility() {
-        let opts = [kAXTrustedCheckOptionPrompt.takeRetainedValue() as String: true] as CFDictionary
-        _ = AXIsProcessTrustedWithOptions(opts)
     }
 
     private func refreshPermissions() {
@@ -113,6 +185,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     static func openAccessibilitySettings() {
         let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!
         NSWorkspace.shared.open(url)
+    }
+
+    private func requestMicrophoneAccess() {
+        if AVCaptureDevice.authorizationStatus(for: .audio) == .notDetermined {
+            Task { [weak self] in
+                _ = await AVCaptureDevice.requestAccess(for: .audio)
+                self?.refreshPermissions()
+            }
+        } else {
+            let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone")!
+            NSWorkspace.shared.open(url)
+        }
     }
 
     private func handleHotkey(_ action: DictationHotkey.Action?) {

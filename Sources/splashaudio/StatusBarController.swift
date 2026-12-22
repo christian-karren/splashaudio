@@ -2,7 +2,7 @@ import AppKit
 
 enum AppState: Equatable {
     case loading(String)
-    case modelFailed
+    case modelFailed(String)
     case needsAccessibility
     case needsMicrophone
     case hotkeyUnavailable
@@ -11,6 +11,25 @@ enum AppState: Equatable {
     case transcribing
     case noSpeech
     case error(String)
+
+    var title: String {
+        switch self {
+        case .loading(let label), .error(let label): return label
+        case .modelFailed: return "Model setup failed — check your connection and retry"
+        case .needsAccessibility: return "Needs Accessibility permission"
+        case .needsMicrophone: return "Needs Microphone permission"
+        case .hotkeyUnavailable: return "⌘⇧; is in use — change the other app’s shortcut, then reopen Splash Audio"
+        case .idle: return "Ready — ⌘⇧; to dictate"
+        case .recording: return "Recording — release or tap ⌘⇧; to stop"
+        case .transcribing: return "Transcribing…"
+        case .noSpeech: return "No speech detected — ⌘⇧; to try again"
+        }
+    }
+
+    var modelFailureDetail: String? {
+        guard case .modelFailed(let detail) = self else { return nil }
+        return detail
+    }
 
     var canStartRecording: Bool {
         switch self {
@@ -30,6 +49,7 @@ enum AppState: Equatable {
 
 final class StatusBarController {
     var onQuit: (() -> Void)?
+    var onShowSetup: (() -> Void)?
     var onOpenAccessibilitySettings: (() -> Void)?
     var onOpenMicrophoneSettings: (() -> Void)?
     var onRetryModel: (() -> Void)?
@@ -65,42 +85,27 @@ final class StatusBarController {
             button.contentTintColor = nil
             accessibilityMenuItem.isHidden = !showAccessibilitySettings
             microphoneMenuItem.isHidden = !showMicrophoneSettings
-            retryModelMenuItem.isHidden = state != .modelFailed
+            retryModelMenuItem.isHidden = state.modelFailureDetail == nil
+            statusMenuItem.title = state.title
 
             switch state {
-            case .loading(let label):
+            case .loading:
                 button.image = symbol("hourglass")
                 button.image?.isTemplate = true
-                statusMenuItem.title = label
             case .modelFailed, .needsAccessibility, .needsMicrophone, .hotkeyUnavailable, .error:
                 button.image = symbol("exclamationmark.triangle.fill")
                 button.image?.isTemplate = false
                 button.contentTintColor = .systemYellow
-                switch state {
-                case .modelFailed: statusMenuItem.title = "Model setup failed — check your connection and retry"
-                case .needsAccessibility: statusMenuItem.title = "Needs Accessibility permission"
-                case .needsMicrophone: statusMenuItem.title = "Needs Microphone permission"
-                case .hotkeyUnavailable: statusMenuItem.title = "Shortcut unavailable — free ⌘⇧; and reopen splashaudio"
-                case .error(let label): statusMenuItem.title = label
-                default: break
-                }
             case .idle, .noSpeech:
                 button.image = symbol("waveform")
                 button.image?.isTemplate = true
-                if case .noSpeech = state {
-                    statusMenuItem.title = "No speech detected — ⌘⇧; to try again"
-                } else {
-                    statusMenuItem.title = "Ready — ⌘⇧; to dictate"
-                }
             case .recording:
                 button.image = symbol("mic.fill")
                 button.image?.isTemplate = false
                 button.contentTintColor = .systemRed
-                statusMenuItem.title = "Recording — release or tap ⌘⇧; to stop"
             case .transcribing:
                 button.image = symbol("waveform.badge.magnifyingglass")
                 button.image?.isTemplate = true
-                statusMenuItem.title = "Transcribing…"
             }
         }
     }
@@ -121,6 +126,9 @@ final class StatusBarController {
 
         menu.addItem(.separator())
 
+        let setup = NSMenuItem(title: "Show Setup…", action: #selector(handleShowSetup), keyEquivalent: "")
+        setup.target = self
+        menu.addItem(setup)
         let quit = NSMenuItem(title: "Quit splashaudio", action: #selector(handleQuit), keyEquivalent: "q")
         quit.target = self
         menu.addItem(quit)
@@ -134,6 +142,10 @@ final class StatusBarController {
 
     @objc private func handleQuit() {
         onQuit?()
+    }
+
+    @objc private func handleShowSetup() {
+        onShowSetup?()
     }
 
     @objc private func handleOpenAccessibility() {
