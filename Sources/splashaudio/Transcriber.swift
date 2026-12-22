@@ -2,6 +2,23 @@ import Foundation
 import WhisperKit
 
 actor Transcriber {
+    enum ModelProgress {
+        case downloading(percent: Int)
+        case loading
+
+        init(downloadFraction: Double) {
+            let fraction = downloadFraction.isFinite ? min(1, max(0, downloadFraction)) : 0
+            self = .downloading(percent: Int(fraction * 100))
+        }
+
+        var title: String {
+            switch self {
+            case .downloading(let percent): return "Downloading model — \(percent)%"
+            case .loading: return "Loading model…"
+            }
+        }
+    }
+
     struct StreamResult {
         let text: String?
         let lastDecodeSamples: Int
@@ -13,7 +30,7 @@ actor Transcriber {
 
     private var pipeline: WhisperKit?
 
-    func loadModel() async throws {
+    func loadModel(onProgress: @escaping @Sendable (ModelProgress) -> Void = { _ in }) async throws {
         let model = UserDefaults.standard.string(forKey: "DictationModel") == "base.en"
             ? "openai_whisper-base.en"
             : "openai_whisper-small.en"
@@ -21,12 +38,18 @@ actor Transcriber {
             for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true
         )
         let cache = support.appendingPathComponent("Splash Audio", isDirectory: true)
+        let modelFolder = try await WhisperKit.download(variant: model, downloadBase: cache) { progress in
+            onProgress(ModelProgress(downloadFraction: progress.fractionCompleted))
+        }
+        onProgress(.loading)
         let config = WhisperKitConfig(
             model: model,
             downloadBase: cache,
+            modelFolder: modelFolder.path,
             verbose: false,
             logLevel: .error,
-            load: true
+            load: true,
+            download: false
         )
         pipeline = try await WhisperKit(config)
     }

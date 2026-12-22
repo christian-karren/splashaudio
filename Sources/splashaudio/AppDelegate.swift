@@ -133,11 +133,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func loadModel() {
-        setState(.loading("Preparing model — first launch may take a few minutes"))
+        setState(.loading("Checking model files…"))
         Task { [weak self] in
             guard let self else { return }
+            let (updates, continuation) = AsyncStream<Transcriber.ModelProgress>.makeStream(bufferingPolicy: .bufferingNewest(1))
+            let load = Task {
+                defer { continuation.finish() }
+                try await self.transcriber.loadModel { progress in
+                    continuation.yield(progress)
+                }
+            }
+            for await progress in updates {
+                let next = AppState.loading(progress.title)
+                if self.state != next { self.setState(next) }
+            }
             do {
-                try await self.transcriber.loadModel()
+                try await load.value
                 self.setState(.idle)
             } catch {
                 self.setState(.modelFailed(error.localizedDescription))

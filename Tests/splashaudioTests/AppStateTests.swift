@@ -2,6 +2,12 @@ import XCTest
 @testable import splashaudio
 
 final class AppStateTests: XCTestCase {
+    func testModelProgressDistinguishesDownloadFromLoading() {
+        XCTAssertEqual(Transcriber.ModelProgress(downloadFraction: 0.423).title, "Downloading model — 42%")
+        XCTAssertEqual(Transcriber.ModelProgress(downloadFraction: 1.01).title, "Downloading model — 100%")
+        XCTAssertEqual(Transcriber.ModelProgress.loading.title, "Loading model…")
+    }
+
     func testDictationRequiresBothPermissionsAndARegisteredShortcut() {
         let cases: [(Bool, Bool, Bool, AppState)] = [
             (true, false, true, .needsMicrophone),

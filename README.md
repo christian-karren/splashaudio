@@ -14,10 +14,8 @@ Open source under the MIT license — fork it, change it, ship it.
 ## Install the private Mac build
 
 1. Quit any running copy of Splash Audio. Open the downloaded **.dmg**, then drag `Splash Audio.app` onto its **Applications** shortcut. Replace the previous copy if prompted. Builds 1 and 2 were called `splashaudio.app`: remove that older copy from **Applications** so you don't open it by mistake. If you downloaded the **.zip** instead, unzipping is only the first step: move the extracted app to **Applications**. You can also use **Install in Applications…** in the setup window if you opened an extracted copy elsewhere.
-2. In **Applications**, double-click `Splash Audio.app` (not the download). The private build is ad-hoc signed, not notarized. If System Settings → Privacy & Security offers **Open Anyway** for Splash Audio, use it only if you trust the download. If macOS calls the installed app damaged and doesn't offer **Open Anyway**, and you've verified this is the private build you trust, use `xattr -dr com.apple.quarantine "/Applications/Splash Audio.app"` in Terminal and try opening the app again. If the ZIP itself won't unzip, use the DMG.
+2. In **Applications**, double-click `Splash Audio.app` (not the download). The private build is ad-hoc signed, not notarized. If macOS blocks it, check **System Settings → Privacy & Security** for **Open Anyway**. Use it only for a download you trust. If macOS blocks the download or installed app and doesn't offer **Open Anyway**, stop and contact the person who provided the build.
 3. Follow the **Splash Audio Setup** window and wait for **Ready**. Closing it leaves Splash Audio running in the menu bar, not the Dock. Open the app again from **Applications** or choose **Show Setup…** from its menu-bar icon to return to setup.
-
-On macOS 26.6.2, Finder can say the quarantined DMG or ZIP is damaged before it opens, without offering **Open Anyway**. For a private DMG whose SHA-256 you've checked against the one supplied with the download, open Terminal, type `xattr -d com.apple.quarantine ` (including the trailing space), drag the downloaded DMG into Terminal, and press Return. Then open that DMG in Finder and follow step 1. This only removes quarantine from that one file; don't use it on downloads you don't trust.
 
 ## Build & install
 
@@ -50,7 +48,7 @@ If macOS asks you to quit and reopen after a permission change, do so. If the me
 - If no speech is detected, nothing is pasted. The menu distinguishes no speech from a failed transcription.
 - Works in any app — including terminal apps like Terminal and iTerm.
 
-On first launch, Splash Audio downloads the more accurate `small.en` model (~490 MB) to `~/Library/Application Support/Splash Audio/`. Upgrading from builds 1 or 2 may require another model download. Setup can take a few minutes. If it fails, use **Error Details…** in the setup window to see why, then choose **Retry Model Setup**. Audio stays on your Mac.
+On first launch, Splash Audio downloads the more accurate `small.en` model (~490 MB) to `~/Library/Application Support/Splash Audio/`. The setup window and menu bar show download progress and then switch to **Loading model…** while it prepares for dictation. Upgrading from builds 1 or 2 may require another model download. If setup fails, use **Error Details…** in the setup window to see why, then choose **Retry Model Setup**. Audio stays on your Mac.
 
 ## How it works
 
