@@ -15,7 +15,7 @@ Open source under the MIT license — fork it, change it, ship it.
 
 1. Quit any running copy of Splash Audio. Open the downloaded **.dmg**, then drag `Splash Audio.app` onto its **Applications** shortcut. Replace the previous copy if prompted. Builds 1 and 2 were called `splashaudio.app`: remove that older copy from **Applications** so you don't open it by mistake. If you downloaded the **.zip** instead, unzipping is only the first step: move the extracted app to **Applications**. You can also use **Install in Applications…** in the setup window if you opened an extracted copy elsewhere.
 2. In **Applications**, double-click `Splash Audio.app` (not the download). The private build is ad-hoc signed, not notarized. If macOS blocks it, check **System Settings → Privacy & Security** for **Open Anyway**. Use it only for a download you trust. If macOS blocks the download or installed app and doesn't offer **Open Anyway**, stop and contact the person who provided the build.
-3. Follow the **Splash Audio Setup** window and wait for **Ready**. Closing it leaves Splash Audio running in the menu bar, not the Dock. Open the app again from **Applications** or choose **Show Setup…** from its menu-bar icon to return to setup.
+3. The **Splash Audio Setup** window opens each time you launch the app. Follow it and wait for **Ready**. Closing it removes the Dock icon and leaves the app running in the menu bar. Open the app again from **Applications** or choose **Show Setup…** from its menu-bar icon to return to setup.
 
 ## Build & install
 

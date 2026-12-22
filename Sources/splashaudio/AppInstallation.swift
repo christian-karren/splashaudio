@@ -71,7 +71,7 @@ struct AppInstallation {
         launcher.executableURL = URL(fileURLWithPath: "/bin/sh")
         launcher.arguments = [
             "-c",
-            "while kill -0 \"$1\" 2>/dev/null; do sleep 0.1; done; exec /usr/bin/open \"$2\" --args --show-setup",
+            "while kill -0 \"$1\" 2>/dev/null; do sleep 0.1; done; exec /usr/bin/open \"$2\"",
             "splashaudio", String(ProcessInfo.processInfo.processIdentifier), destination.path,
         ]
         try launcher.run()

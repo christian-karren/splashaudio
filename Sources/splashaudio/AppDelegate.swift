@@ -53,19 +53,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         refreshPermissions()
         loadModel()
-        if installation.canOfferInstall || ProcessInfo.processInfo.arguments.contains("--show-setup")
-            || !UserDefaults.standard.bool(forKey: "HasShownSetup") {
-            DispatchQueue.main.async { [weak self] in
-                self?.showSetup()
-                UserDefaults.standard.set(true, forKey: "HasShownSetup")
-            }
-        }
+        showSetup()
         permissionTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
             DispatchQueue.main.async { [weak self] in self?.refreshPermissions() }
         }
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        guard statusBar != nil else { return false }
         showSetup()
         return false
     }
@@ -100,10 +95,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             setupWindow = controller
         }
         refreshState()
-        NSApp.setActivationPolicy(.regular)
-        NSApp.activate()
-        setupWindow?.window?.orderFrontRegardless()
-        setupWindow?.window?.makeKeyAndOrderFront(nil)
+        if NSApp.activationPolicy() != .regular {
+            NSApp.setActivationPolicy(.regular)
+        }
+        DispatchQueue.main.async { [weak self] in
+            guard let controller = self?.setupWindow else { return }
+            NSApp.activate()
+            controller.showWindow(nil)
+            controller.window?.makeKeyAndOrderFront(nil)
+            controller.window?.orderFrontRegardless()
+        }
     }
 
     private func installInApplications() {
