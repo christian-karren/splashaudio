@@ -27,6 +27,24 @@ struct OnboardingProgress {
     var canTryDictation: Bool {
         microphoneGranted && accessibilityGranted && model == .complete && hotkeyRegistered
     }
+
+    var trialComplete: Bool { hotkeyRegistered && hasTriedDictation }
+
+    var trialDetail: String {
+        guard hotkeyRegistered else { return AppState.hotkeyUnavailable.title }
+        switch state {
+        case .error, .noSpeech, .recording, .transcribing:
+            return state.title
+        default:
+            if hasTriedDictation {
+                return "You’ve tried dictation. Splash Audio stays in the menu bar."
+            }
+            if !canTryDictation {
+                return "Finish the steps above, then click a text field in another app, hold ⌘⇧; and speak."
+            }
+            return "You’re ready. Click a text field in another app, hold ⌘⇧; and speak. Release to insert your words."
+        }
+    }
 }
 
 @MainActor
@@ -121,22 +139,7 @@ final class SetupWindowController: NSWindowController, NSWindowDelegate {
         retryButton.isHidden = errorDetail == nil
         detailsButton.isHidden = errorDetail == nil
 
-        let trialDetail: String
-        switch progress.state {
-        case .error, .noSpeech, .recording, .transcribing:
-            trialDetail = progress.state.title
-        default:
-            if progress.hasTriedDictation {
-                trialDetail = "You’ve tried dictation. Splash Audio stays in the menu bar."
-            } else if !progress.hotkeyRegistered {
-                trialDetail = "⌘⇧; is unavailable. Free the shortcut in the other app, then reopen Splash Audio."
-            } else if !progress.canTryDictation {
-                trialDetail = "Finish the steps above, then click a text field in another app, hold ⌘⇧; and speak."
-            } else {
-                trialDetail = "You’re ready. Click a text field in another app, hold ⌘⇧; and speak. Release to insert your words."
-            }
-        }
-        trial.update(complete: progress.hasTriedDictation, detail: trialDetail)
+        trial.update(complete: progress.trialComplete, detail: progress.trialDetail)
     }
 
     @objc private func openMicrophoneSettings() { onOpenMicrophoneSettings?() }

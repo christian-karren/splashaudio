@@ -34,6 +34,16 @@ final class AppStateTests: XCTestCase {
         XCTAssertFalse(failed.canTryDictation)
     }
 
+    func testOnboardingShowsShortcutConflictAfterSuccessfulTrial() {
+        let blocked = OnboardingProgress(
+            state: .idle, microphoneStatus: .authorized, accessibilityGranted: true,
+            hotkeyRegistered: false, hasTriedDictation: true
+        )
+        XCTAssertFalse(blocked.trialComplete)
+        XCTAssertFalse(blocked.canTryDictation)
+        XCTAssertEqual(blocked.trialDetail, AppState.hotkeyUnavailable.title)
+    }
+
     func testMenuBarAppearanceKeepsWarningsOnTheSplashGlyph() {
         for state in [AppState.modelFailed("Offline"), .needsAccessibility, .needsMicrophone, .hotkeyUnavailable, .error("Paste failed")] {
             XCTAssertEqual(state.menuBarAppearance, .warning)
