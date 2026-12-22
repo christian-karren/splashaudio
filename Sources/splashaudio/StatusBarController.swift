@@ -15,7 +15,7 @@ enum AppState: Equatable {
     var title: String {
         switch self {
         case .loading(let label), .error(let label): return label
-        case .modelFailed: return "Model setup failed — check your connection and retry"
+        case .modelFailed: return "Model setup failed — see Error Details and retry"
         case .needsAccessibility: return "Needs Accessibility permission"
         case .needsMicrophone: return "Needs Microphone permission"
         case .hotkeyUnavailable: return "⌘⇧; is in use — change the other app’s shortcut, then reopen Splash Audio"
