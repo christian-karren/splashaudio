@@ -57,6 +57,35 @@ final class ModelCacheTests: XCTestCase {
         XCTAssertEqual(loaded, Data([1]))
     }
 
+    func testMixedCacheDamageIsRepairedInOneAttempt() async throws {
+        let cache = try makeCache()
+        let folder = try writeModel(in: cache)
+        let missing = "TextDecoder.mlmodelc/model.mil"
+        let corrupt = "TextDecoder.mlmodelc/weights/weight.bin"
+        try FileManager.default.removeItem(at: folder.appendingPathComponent(missing))
+        try Data([2]).write(to: folder.appendingPathComponent(corrupt))
+
+        var downloads = 0
+        let model = try await Transcriber.loadModel(variant: variant, cache: cache, download: {
+            downloads += 1
+            if downloads == 1 {
+                XCTAssertEqual(try Data(contentsOf: folder.appendingPathComponent(corrupt)), Data([2]))
+                try Data([1]).write(to: folder.appendingPathComponent(missing))
+                return folder
+            }
+            XCTAssertFalse(FileManager.default.fileExists(atPath: folder.path))
+            return try self.writeModel(in: cache)
+        }, load: { candidate in
+            XCTAssertEqual(try Data(contentsOf: candidate.appendingPathComponent(missing)), Data([1]))
+            let weights = try Data(contentsOf: candidate.appendingPathComponent(corrupt))
+            guard weights == Data([1]) else { throw Failure.corrupt }
+            return weights
+        }, downloadTokenizer: unexpectedTokenizerDownload)
+
+        XCTAssertEqual(model, Data([1]))
+        XCTAssertEqual(downloads, 2)
+    }
+
     func testCorruptCachedModelIsRestoredIfRedownloadFails() async throws {
         let cache = try makeCache()
         let folder = try writeModel(in: cache)

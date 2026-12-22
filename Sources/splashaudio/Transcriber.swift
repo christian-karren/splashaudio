@@ -86,17 +86,13 @@ actor Transcriber {
     ) async throws -> Model {
         let folder = cache.appendingPathComponent("models/\(modelRepository)/\(variant)", isDirectory: true)
         let missing = try removeInvalidFiles(modelFiles(in: folder), validating: isNonemptyFile)
-        guard !missing else {
-            let downloaded = try await download()
-            try await prepareTokenizer(in: downloaded, variant: variant, download: downloadTokenizer)
-            return try await load(downloaded)
-        }
-        try await prepareTokenizer(in: folder, variant: variant, download: downloadTokenizer)
+        let candidate = missing ? try await download() : folder
+        try await prepareTokenizer(in: candidate, variant: variant, download: downloadTokenizer)
         do {
-            return try await load(folder)
+            return try await load(candidate)
         } catch {
             try Task.checkCancellation()
-            return try await replaceModel(in: folder, download: download) { downloaded in
+            return try await replaceModel(in: candidate, download: download) { downloaded in
                 try await prepareTokenizer(in: downloaded, variant: variant, download: downloadTokenizer)
                 return try await load(downloaded)
             }
