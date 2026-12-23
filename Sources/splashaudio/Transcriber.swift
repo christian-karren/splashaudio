@@ -235,6 +235,8 @@ actor Transcriber {
 }
 
 actor DictationModel {
+    // Leave a step before WhisperKit's internal context stop so a sampled ending stays distinguishable.
+    static let maxDecodeTokenLimit = Constants.maxTokenContext - 2
     private let pipeline: WhisperKit
 
     fileprivate init(pipeline: WhisperKit) {
@@ -336,7 +338,7 @@ actor DictationModel {
         let fitsOneWindow = samples.count <= windowSamples
         // WhisperKit reuses the forced prefix for each decoder window.
         let prefix = fitsOneWindow && !prefixTokens.isEmpty ? Array(prefixTokens.suffix(Constants.maxTokenContext / 2)) : nil
-        let limit = fullBudget ? Constants.maxTokenContext - 1 : Self.decodeTokenLimit(
+        let limit = fullBudget ? Self.maxDecodeTokenLimit : Self.decodeTokenLimit(
             sampleCount: min(samples.count, windowSamples), prefixCount: prefix?.count ?? 0
         )
         let budget = DecodeBudget()
@@ -360,7 +362,7 @@ actor DictationModel {
     static func decodeTokenLimit(sampleCount: Int, prefixCount: Int) -> Int {
         let seconds = Double(sampleCount) / Double(DictationAudio.sampleRate)
         let tokens = max(64, Int((seconds * 12).rounded(.up)) + 32)
-        return min(Constants.maxTokenContext - 1, tokens + prefixCount)
+        return min(maxDecodeTokenLimit, tokens + prefixCount)
     }
 
     static func decodeBackup<Result>(
@@ -384,8 +386,8 @@ final class DecodeBudget: Sendable {
     private let reached = OSAllocatedUnfairLock(initialState: false)
 
     func observe(tokenCount: Int, limit: Int) {
-        // WhisperKit synthesizes an end token and can stop one iteration early at its context limit.
-        if tokenCount > limit { reached.withLock { $0 = true } }
+        // WhisperKit appends an end token either way, but only a capped window keeps the last sampled token.
+        if tokenCount > limit + 1 { reached.withLock { $0 = true } }
     }
 
     func check() throws {

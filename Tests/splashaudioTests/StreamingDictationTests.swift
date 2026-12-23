@@ -15,7 +15,7 @@ final class StreamingDictationTests: XCTestCase {
         let rate = DictationAudio.sampleRate
         XCTAssertEqual(DictationModel.decodeTokenLimit(sampleCount: rate, prefixCount: 0), 64)
         XCTAssertEqual(DictationModel.decodeTokenLimit(sampleCount: 4 * rate, prefixCount: 12), 92)
-        XCTAssertEqual(DictationModel.decodeTokenLimit(sampleCount: 60 * rate, prefixCount: 0), Constants.maxTokenContext - 1)
+        XCTAssertEqual(DictationModel.decodeTokenLimit(sampleCount: 60 * rate, prefixCount: 0), Constants.maxTokenContext - 2)
         XCTAssertLessThan(DictationModel.decodeTokenLimit(sampleCount: rate, prefixCount: 500), 500)
     }
 
@@ -23,10 +23,20 @@ final class StreamingDictationTests: XCTestCase {
         let budget = DecodeBudget()
         budget.observe(tokenCount: 64, limit: 64)
         XCTAssertNoThrow(try budget.check())
-        budget.observe(tokenCount: 65, limit: 64)
+        budget.observe(tokenCount: 66, limit: 64)
         budget.observe(tokenCount: 10, limit: 64)
         XCTAssertThrowsError(try budget.check()) { error in
             guard case Transcriber.Failure.decodeLimitReached = error else { return XCTFail("\(error)") }
+        }
+    }
+
+    func testEndTokenOnLastAllowedStepDoesNotTriggerBackup() throws {
+        for limit in [64, DictationModel.maxDecodeTokenLimit] {
+            let budget = DecodeBudget()
+            budget.observe(tokenCount: limit + 1, limit: limit)
+            XCTAssertNoThrow(try budget.check())
+            budget.observe(tokenCount: limit + 2, limit: limit)
+            XCTAssertThrowsError(try budget.check())
         }
     }
 
