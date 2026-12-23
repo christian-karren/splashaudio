@@ -1,26 +1,37 @@
 import AppKit
+import ApplicationServices
 import Carbon.HIToolbox
 
 @MainActor
 final class Paster {
     private let pasteboard: NSPasteboard
-    private let sendPaste: @MainActor () -> Bool
+    private let canPaste: @MainActor (pid_t) -> Bool
+    private let sendPaste: @MainActor (pid_t) -> Bool
 
     convenience init() {
-        self.init(pasteboard: .general, sendPaste: Self.sendCommandV)
+        self.init(pasteboard: .general, canPaste: {
+            AXIsProcessTrusted() && Self.externalPasteTarget == $0
+        }, sendPaste: Self.sendCommandV)
     }
 
-    init(pasteboard: NSPasteboard, sendPaste: @escaping @MainActor () -> Bool) {
+    init(
+        pasteboard: NSPasteboard,
+        canPaste: @escaping @MainActor (pid_t) -> Bool,
+        sendPaste: @escaping @MainActor (pid_t) -> Bool
+    ) {
         self.pasteboard = pasteboard
+        self.canPaste = canPaste
         self.sendPaste = sendPaste
     }
 
-    static var hasExternalPasteTarget: Bool {
-        guard let active = NSWorkspace.shared.frontmostApplication else { return false }
-        return active.processIdentifier != ProcessInfo.processInfo.processIdentifier
+    static var externalPasteTarget: pid_t? {
+        guard let active = NSWorkspace.shared.frontmostApplication,
+              active.processIdentifier != ProcessInfo.processInfo.processIdentifier else { return nil }
+        return active.processIdentifier
     }
 
-    func paste(_ text: String) async -> Bool {
+    func paste(_ text: String, to target: pid_t) async -> Bool {
+        guard canPaste(target) else { return false }
         let savedItems = snapshotPasteboard()
 
         let clearedCount = pasteboard.clearContents()
@@ -36,15 +47,14 @@ final class Paster {
             if pasteboard.changeCount == pasteCount { restorePasteboard(savedItems) }
         }
         try? await Task.sleep(nanoseconds: 50_000_000)
-        guard !Task.isCancelled, pasteboard.changeCount == pasteCount, sendPaste() else {
+        guard !Task.isCancelled, pasteboard.changeCount == pasteCount, canPaste(target), sendPaste(target) else {
             return false
         }
         try? await Task.sleep(nanoseconds: 400_000_000)
         return true
     }
 
-    private static func sendCommandV() -> Bool {
-        guard hasExternalPasteTarget else { return false }
+    private static func sendCommandV(to target: pid_t) -> Bool {
         let source = CGEventSource(stateID: .combinedSessionState)
         let keyCode = CGKeyCode(kVK_ANSI_V)
 
@@ -55,8 +65,8 @@ final class Paster {
         down.flags = .maskCommand
         up.flags = .maskCommand
 
-        down.post(tap: .cghidEventTap)
-        up.post(tap: .cghidEventTap)
+        down.postToPid(target)
+        up.postToPid(target)
         return true
     }
 

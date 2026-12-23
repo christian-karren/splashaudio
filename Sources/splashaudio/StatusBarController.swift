@@ -1,5 +1,10 @@
 import AppKit
 
+enum DictationDestination: Equatable {
+    case setup
+    case external(pid_t)
+}
+
 enum AppState: Equatable {
     case loading(String)
     case modelFailed(String)
@@ -36,6 +41,15 @@ enum AppState: Equatable {
         case .idle, .noSpeech, .error: return true
         default: return false
         }
+    }
+
+    func dictationDestination(
+        setupIsKey: Bool, microphoneGranted: Bool, accessibilityGranted: Bool, externalTarget: pid_t?
+    ) -> DictationDestination? {
+        guard canStartRecording, microphoneGranted else { return nil }
+        if setupIsKey { return .setup }
+        guard accessibilityGranted, let externalTarget else { return nil }
+        return .external(externalTarget)
     }
 
     var menuBarAppearance: MenuBarAppearance {

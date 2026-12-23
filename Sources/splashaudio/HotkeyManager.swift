@@ -58,6 +58,9 @@ final class HotkeyManager {
                 let manager = Unmanaged<HotkeyManager>.fromOpaque(userData).takeUnretainedValue()
                 let time = GetEventTime(event)
                 let kind = GetEventKind(event)
+                guard kind == OSType(kEventHotKeyPressed) || kind == OSType(kEventHotKeyReleased) else {
+                    return OSStatus(eventNotHandledErr)
+                }
                 DispatchQueue.main.async {
                     if kind == OSType(kEventHotKeyPressed) {
                         manager.onPress?(time)

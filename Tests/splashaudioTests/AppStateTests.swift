@@ -19,7 +19,7 @@ final class AppStateTests: XCTestCase {
             hotkeyRegistered: true, hasTriedDictation: false
         )
         XCTAssertEqual(modelReady.model, .complete)
-        XCTAssertFalse(modelReady.canTryDictation)
+        XCTAssertTrue(modelReady.canTryDictation)
 
         let ready = OnboardingProgress(
             state: .idle, microphoneStatus: .authorized, accessibilityGranted: true,
@@ -40,9 +40,35 @@ final class AppStateTests: XCTestCase {
             state: .idle, microphoneStatus: .authorized, accessibilityGranted: true,
             hotkeyRegistered: false, hasTriedDictation: true
         )
-        XCTAssertFalse(blocked.trialComplete)
-        XCTAssertFalse(blocked.canTryDictation)
-        XCTAssertEqual(blocked.trialDetail, AppState.hotkeyUnavailable.title)
+        XCTAssertTrue(blocked.trialComplete)
+        XCTAssertTrue(blocked.canTryDictation)
+        XCTAssertTrue(blocked.trialDetail.hasPrefix(AppState.hotkeyUnavailable.title))
+    }
+
+    func testKeySetupRoutesLocallyWithoutAccessibilityAndNeverFallsThroughToPaste() {
+        XCTAssertEqual(AppState.idle.dictationDestination(
+            setupIsKey: true, microphoneGranted: true, accessibilityGranted: false, externalTarget: nil
+        ), .setup)
+        XCTAssertEqual(AppState.idle.dictationDestination(
+            setupIsKey: true, microphoneGranted: true, accessibilityGranted: true, externalTarget: 42
+        ), .setup)
+        XCTAssertEqual(AppState.idle.dictationDestination(
+            setupIsKey: false, microphoneGranted: true, accessibilityGranted: true, externalTarget: 42
+        ), .external(42))
+        XCTAssertNil(AppState.idle.dictationDestination(
+            setupIsKey: false, microphoneGranted: true, accessibilityGranted: false, externalTarget: 42
+        ))
+        XCTAssertNil(AppState.idle.dictationDestination(
+            setupIsKey: false, microphoneGranted: true, accessibilityGranted: true, externalTarget: nil
+        ))
+        XCTAssertNil(AppState.idle.dictationDestination(
+            setupIsKey: true, microphoneGranted: false, accessibilityGranted: true, externalTarget: 42
+        ))
+        for state in [AppState.loading("Loading"), .recording, .transcribing] {
+            XCTAssertNil(state.dictationDestination(
+                setupIsKey: true, microphoneGranted: true, accessibilityGranted: true, externalTarget: 42
+            ))
+        }
     }
 
     func testRetryRestoresReadyAfterShortcutConflictWithoutRegisteringTwice() {

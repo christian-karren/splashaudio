@@ -42,7 +42,11 @@ struct DictationHotkey {
         return .stop
     }
 
-    mutating func recordingFailed() {
+    mutating func startedWithButton() {
+        mode = .latched
+    }
+
+    mutating func recordingEnded() {
         mode = .idle
     }
 }

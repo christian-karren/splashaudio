@@ -2,15 +2,14 @@ import Foundation
 
 struct AccessibilityRecovery {
     private var settingsOpenedAt: Date?
-    private var didRecheck = false
-    var hasOpenedSettings: Bool { settingsOpenedAt != nil }
+    private var returnedFromSettings = false
 
     mutating func openedSettings(at now: Date = .now) {
         if settingsOpenedAt == nil { settingsOpenedAt = now }
     }
 
-    mutating func rechecked() {
-        didRecheck = true
+    mutating func returnedToSetup() {
+        if settingsOpenedAt != nil { returnedFromSettings = true }
     }
 
     mutating func clear() {
@@ -19,6 +18,6 @@ struct AccessibilityRecovery {
 
     func canReset(at now: Date = .now) -> Bool {
         guard let settingsOpenedAt else { return false }
-        return didRecheck || now.timeIntervalSince(settingsOpenedAt) >= 10
+        return returnedFromSettings || now.timeIntervalSince(settingsOpenedAt) >= 10
     }
 }

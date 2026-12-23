@@ -47,9 +47,11 @@ To create the drag-to-Applications disk image after building, run `./make-dmg.sh
 1. **Microphone**: Choose **Open Microphone Settings…** in the setup window or menu, then click **Allow** in the macOS prompt. If you previously declined, the same button opens System Settings, where you can enable **Splash Audio**.
 2. **Accessibility** (required for Splash Audio to paste at the cursor): Choose **Open Accessibility Settings…** in the setup window or menu and enable **Splash Audio**. If it's missing, click `+` and add `/Applications/Splash Audio.app`.
 
-If the switch is already on but Setup still shows Accessibility as missing, choose **I’ve Turned It On** to check again, then **Reset & Re-grant…** if offered. This clears only Splash Audio’s Accessibility entry; add the copy in Applications and turn it on again. If macOS asks you to quit and reopen after a permission change, do so. If the menu says the shortcut is unavailable, free up **⌘⇧;** in the app using it. Splash Audio retries automatically, or you can click **Try Again** in Setup.
+If the switch is already on but Setup still shows Accessibility as missing, return to Setup and choose **Reset & Re-grant**. Setup checks automatically; it can’t read the switch itself. Reset clears only Splash Audio’s Accessibility entry. Add the copy in Applications and turn it on again. If macOS asks you to quit and reopen after a permission change, do so. If the menu says the shortcut is unavailable, free up **⌘⇧;** in the app using it. Splash Audio retries automatically, or you can click **Try Again** in Setup.
 
 ## Usage
+
+In Setup, hold **⌘⇧;** or click **Start Recording** to try dictation. Your transcript appears in Setup, without using Accessibility or pasting into another app.
 
 - Hold **⌘⇧;** while speaking. The menu bar icon turns red, and splashaudio transcribes while you talk.
 - Release the shortcut to finish transcription and paste at your cursor. Or quickly tap it (less than 0.3 seconds) to record hands-free, then press it again to stop.

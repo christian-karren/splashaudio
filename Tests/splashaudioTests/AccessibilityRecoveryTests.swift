@@ -3,7 +3,7 @@ import XCTest
 @testable import splashaudio
 
 final class AccessibilityRecoveryTests: XCTestCase {
-    func testResetAppearsAfterWaitingOrRechecking() {
+    func testResetAppearsAfterWaitingWithoutAnyConfirmation() {
         var recovery = AccessibilityRecovery()
         let start = Date(timeIntervalSince1970: 100)
         XCTAssertFalse(recovery.canReset(at: start))
@@ -11,9 +11,17 @@ final class AccessibilityRecoveryTests: XCTestCase {
         recovery.openedSettings(at: start.addingTimeInterval(8))
         XCTAssertFalse(recovery.canReset(at: start.addingTimeInterval(9)))
         XCTAssertTrue(recovery.canReset(at: start.addingTimeInterval(10)))
-        recovery.rechecked()
-        XCTAssertTrue(recovery.canReset(at: start))
         recovery.clear()
         XCTAssertFalse(recovery.canReset(at: start.addingTimeInterval(20)))
+    }
+
+    func testResetAppearsImmediatelyOnReturnFromSettings() {
+        var recovery = AccessibilityRecovery()
+        let start = Date(timeIntervalSince1970: 100)
+        recovery.returnedToSetup()
+        XCTAssertFalse(recovery.canReset(at: start))
+        recovery.openedSettings(at: start)
+        recovery.returnedToSetup()
+        XCTAssertTrue(recovery.canReset(at: start.addingTimeInterval(1)))
     }
 }

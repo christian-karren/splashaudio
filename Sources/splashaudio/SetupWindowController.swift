@@ -25,25 +25,22 @@ struct OnboardingProgress {
     var microphoneGranted: Bool { microphoneStatus == .authorized }
     var model: ModelStep { ModelStep(state: state) }
     var canTryDictation: Bool {
-        microphoneGranted && accessibilityGranted && model == .complete && hotkeyRegistered
+        microphoneGranted && state.canStartRecording
     }
 
-    var trialComplete: Bool { hotkeyRegistered && hasTriedDictation }
+    var trialComplete: Bool { hasTriedDictation }
 
     var trialDetail: String {
-        guard hotkeyRegistered else { return AppState.hotkeyUnavailable.title }
-        switch state {
-        case .error, .noSpeech, .recording, .transcribing:
-            return state.title
-        default:
-            if hasTriedDictation {
-                return "You’ve tried dictation. Splash Audio stays in the menu bar."
-            }
-            if !canTryDictation {
-                return "Finish the steps above, then click a text field in another app, hold ⌘⇧; and speak."
-            }
-            return "You’re ready. Click a text field in another app, hold ⌘⇧; and speak. Release to insert your words."
+        guard hotkeyRegistered else {
+            return AppState.hotkeyUnavailable.title + " You can still practice with Start Recording."
         }
+        if !microphoneGranted || model != .complete {
+            return "Grant Microphone access and wait for the speech model to try dictation here."
+        }
+        if hasTriedDictation {
+            return "You’ve tried dictation. You can practice here again anytime."
+        }
+        return "Hold ⌘⇧; and speak, or click Start Recording. Your words appear here, not in another app."
     }
 }
 
@@ -51,10 +48,10 @@ struct OnboardingProgress {
 final class SetupWindowController: NSWindowController, NSWindowDelegate {
     var onOpenMicrophoneSettings: (() -> Void)?
     var onOpenAccessibilitySettings: (() -> Void)?
-    var onRecheckAccessibility: (() -> Void)?
     var onResetAccessibility: (() -> Void)?
     var onRetryModel: (() -> Void)?
     var onRetryHotkey: (() -> Void)?
+    var onTogglePractice: (() -> Void)?
     var onInstall: (() -> Void)?
     var onClose: (() -> Void)?
 
@@ -64,16 +61,17 @@ final class SetupWindowController: NSWindowController, NSWindowDelegate {
     private let trial = OnboardingRow(number: 4, title: "Try dictation")
     private lazy var microphoneButton = NSButton(title: "Grant Microphone Access…", target: self, action: #selector(openMicrophoneSettings))
     private lazy var accessibilityButton = NSButton(title: "Open Accessibility Settings…", target: self, action: #selector(openAccessibilitySettings))
-    private lazy var recheckAccessibilityButton = NSButton(title: "I’ve Turned It On", target: self, action: #selector(recheckAccessibility))
-    private lazy var resetAccessibilityButton = NSButton(title: "Reset & Re-grant…", target: self, action: #selector(resetAccessibility))
+    private lazy var resetAccessibilityButton = NSButton(title: "Reset & Re-grant", target: self, action: #selector(resetAccessibility))
     private lazy var retryButton = NSButton(title: "Retry Model Setup", target: self, action: #selector(retryModel))
     private lazy var detailsButton = NSButton(title: "Error Details…", target: self, action: #selector(showError))
     private lazy var retryHotkeyButton = NSButton(title: "Try Again", target: self, action: #selector(retryHotkey))
+    private lazy var practiceButton = NSButton(title: "Start Recording", target: self, action: #selector(togglePractice))
+    private let transcriptArea = NSTextView.scrollableTextView()
     private var errorDetail: String?
 
     init(offersInstall: Bool) {
         let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 530, height: offersInstall ? 460 : 425),
+            contentRect: NSRect(x: 0, y: 0, width: 530, height: offersInstall ? 560 : 525),
             styleMask: [.titled, .closable],
             backing: .buffered,
             defer: false
@@ -91,11 +89,19 @@ final class SetupWindowController: NSWindowController, NSWindowDelegate {
 
         microphone.addButton(microphoneButton)
         accessibility.addButton(accessibilityButton)
-        accessibility.addButton(recheckAccessibilityButton)
         accessibility.addButton(resetAccessibilityButton)
         model.addButton(retryButton)
         model.addButton(detailsButton)
+        trial.addButton(practiceButton)
         trial.addButton(retryHotkeyButton)
+        transcriptArea.borderType = .bezelBorder
+        transcriptArea.setAccessibilityLabel("Practice transcript")
+        if let textView = transcriptArea.documentView as? NSTextView {
+            textView.isEditable = false
+            textView.font = .systemFont(ofSize: NSFont.systemFontSize)
+            textView.setAccessibilityLabel("Practice transcript")
+        }
+        trial.addTranscriptArea(transcriptArea)
         retryButton.isHidden = true
         detailsButton.isHidden = true
         retryHotkeyButton.isHidden = true
@@ -122,7 +128,10 @@ final class SetupWindowController: NSWindowController, NSWindowDelegate {
 
     func windowWillClose(_ notification: Notification) { onClose?() }
 
-    func setProgress(_ progress: OnboardingProgress, modelUpgradeDetail: String? = nil) {
+    func setProgress(
+        _ progress: OnboardingProgress, modelUpgradeDetail: String?, practiceRecording: Bool,
+        practiceTranscript: String?, practiceDetail: String?
+    ) {
         microphone.update(complete: progress.microphoneGranted, detail: progress.microphoneGranted
             ? "Microphone access granted."
             : "Allow Splash Audio to listen when you dictate.")
@@ -149,24 +158,32 @@ final class SetupWindowController: NSWindowController, NSWindowDelegate {
         retryButton.isHidden = errorDetail == nil
         detailsButton.isHidden = errorDetail == nil
 
-        trial.update(complete: progress.trialComplete, detail: progress.trialDetail)
+        trial.update(complete: progress.trialComplete, detail: practiceRecording
+            ? "Recording — click Stop Recording, or release the shortcut if you’re holding it."
+            : practiceDetail ?? progress.trialDetail)
+        practiceButton.title = practiceRecording ? "Stop Recording" : "Start Recording"
+        practiceButton.isEnabled = practiceRecording || progress.canTryDictation
+        if let textView = transcriptArea.documentView as? NSTextView, textView.string != (practiceTranscript ?? "") {
+            textView.string = practiceTranscript ?? ""
+            textView.scrollToBeginningOfDocument(nil)
+        }
         retryHotkeyButton.isHidden = progress.hotkeyRegistered
     }
 
     @objc private func openMicrophoneSettings() { onOpenMicrophoneSettings?() }
     @objc private func openAccessibilitySettings() { onOpenAccessibilitySettings?() }
-    @objc private func recheckAccessibility() { onRecheckAccessibility?() }
     @objc private func resetAccessibility() { onResetAccessibility?() }
     @objc private func retryModel() { onRetryModel?() }
     @objc private func retryHotkey() { onRetryHotkey?() }
+    @objc private func togglePractice() { onTogglePractice?() }
     @objc private func install() { onInstall?() }
 
-    func setAccessibilityRecovery(canRecheck: Bool, canReset: Bool) {
-        recheckAccessibilityButton.isHidden = !canRecheck || canReset
+    func setAccessibilityRecovery(canReset: Bool, isResetting: Bool) {
         resetAccessibilityButton.isHidden = !canReset
+        resetAccessibilityButton.isEnabled = !isResetting
         if canReset {
             accessibility.update(complete: false,
-                detail: "If Splash Audio is already on in Settings, macOS may still have an entry for an older copy.")
+                detail: "If Splash Audio is already on, macOS may be holding an old permission. Reset it, then turn Splash Audio on again.")
         }
     }
 
@@ -185,6 +202,7 @@ private final class OnboardingRow: NSStackView {
     private let marker = NSImageView()
     private let detail = NSTextField(wrappingLabelWithString: "")
     private let buttons = NSStackView()
+    private let content = NSStackView()
 
     init(number: Int, title: String) {
         self.number = number
@@ -201,10 +219,11 @@ private final class OnboardingRow: NSStackView {
         detail.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         buttons.spacing = 8
 
-        let content = NSStackView(views: [heading, detail, buttons])
         content.orientation = .vertical
         content.alignment = .leading
         content.spacing = 4
+        let views: [NSView] = [heading, detail, buttons]
+        for view in views { content.addArrangedSubview(view) }
         addArrangedSubview(marker)
         addArrangedSubview(content)
         detail.widthAnchor.constraint(equalTo: content.widthAnchor).isActive = true
@@ -215,6 +234,14 @@ private final class OnboardingRow: NSStackView {
 
     func addButton(_ button: NSButton) {
         buttons.addArrangedSubview(button)
+    }
+
+    func addTranscriptArea(_ area: NSScrollView) {
+        content.addArrangedSubview(area)
+        NSLayoutConstraint.activate([
+            area.widthAnchor.constraint(equalTo: content.widthAnchor),
+            area.heightAnchor.constraint(equalToConstant: 65),
+        ])
     }
 
     func update(complete: Bool, detail text: String) {
