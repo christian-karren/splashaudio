@@ -5,6 +5,16 @@ enum DictationDestination: Equatable {
     case external(pid_t)
 }
 
+enum DictationStart: Equatable {
+    case available(DictationDestination)
+    case blocked(String)
+
+    var canStart: Bool {
+        if case .available = self { return true }
+        return false
+    }
+}
+
 enum AppState: Equatable {
     case loading(String)
     case modelFailed(String)
@@ -43,13 +53,21 @@ enum AppState: Equatable {
         }
     }
 
-    func dictationDestination(
+    func dictationStart(
         setupIsKey: Bool, microphoneGranted: Bool, accessibilityGranted: Bool, externalTarget: pid_t?
-    ) -> DictationDestination? {
-        guard canStartRecording, microphoneGranted else { return nil }
-        if setupIsKey { return .setup }
-        guard accessibilityGranted, let externalTarget else { return nil }
-        return .external(externalTarget)
+    ) -> DictationStart {
+        guard canStartRecording else { return .blocked(title) }
+        guard microphoneGranted else {
+            return .blocked("Allow Microphone access in Splash Audio Setup to record.")
+        }
+        if setupIsKey { return .available(.setup) }
+        guard accessibilityGranted else {
+            return .blocked("Allow Accessibility in Splash Audio Setup to dictate into other apps.")
+        }
+        guard let externalTarget else {
+            return .blocked("Open Splash Audio Setup to practice, or focus another app to dictate there.")
+        }
+        return .available(.external(externalTarget))
     }
 
     func discardsOnSetupClose(destination: DictationDestination?) -> Bool {
@@ -89,6 +107,8 @@ final class StatusBarController {
     let item: NSStatusItem
     private let menu = NSMenu()
     private let warningBadge = WarningBadge()
+    private var dictationNotice: NSPanel?
+    private var hideDictationNotice: DispatchWorkItem?
     private lazy var splashGlyph = Self.makeSplashGlyph()
     private let statusMenuItem = NSMenuItem(title: "Starting…", action: nil, keyEquivalent: "")
     private let finishSetupMenuItem = NSMenuItem(
@@ -153,6 +173,46 @@ final class StatusBarController {
             case .transcribing: button.image = symbol("waveform.badge.magnifyingglass")
             }
         }
+    }
+
+    func showDictationNotice(_ text: String) {
+        guard let screen = item.button?.window?.screen ?? NSScreen.main else { return }
+        hideDictationNotice?.cancel()
+        dictationNotice?.orderOut(nil)
+
+        let label = NSTextField(wrappingLabelWithString: text)
+        label.alignment = .center
+        label.textColor = .white
+        let width: CGFloat = 350
+        let inset: CGFloat = 14
+        let labelSize = label.sizeThatFits(NSSize(width: width - 2 * inset, height: .greatestFiniteMagnitude))
+        let height = labelSize.height + 2 * inset
+        let frame = NSRect(x: screen.visibleFrame.midX - width / 2,
+                           y: screen.visibleFrame.maxY - height - 8, width: width, height: height)
+        let panel = NSPanel(contentRect: frame, styleMask: [.borderless, .nonactivatingPanel],
+                            backing: .buffered, defer: false)
+        panel.isOpaque = false
+        panel.backgroundColor = .clear
+        panel.hasShadow = true
+        panel.ignoresMouseEvents = true
+        panel.level = .statusBar
+        let background = NSVisualEffectView(frame: NSRect(origin: .zero, size: frame.size))
+        background.material = .hudWindow
+        background.state = .active
+        background.appearance = NSAppearance(named: .vibrantDark)
+        background.wantsLayer = true
+        background.layer?.cornerRadius = 10
+        label.frame = background.bounds.insetBy(dx: inset, dy: inset)
+        background.addSubview(label)
+        panel.contentView = background
+        dictationNotice = panel
+        panel.orderFrontRegardless()
+        NSAccessibility.post(element: panel, notification: .announcementRequested, userInfo: [
+            .announcement: text, .priority: NSAccessibilityPriorityLevel.medium.rawValue
+        ])
+        let hide = DispatchWorkItem { [weak panel] in panel?.orderOut(nil) }
+        hideDictationNotice = hide
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3, execute: hide)
     }
 
     private func configureMenu() {

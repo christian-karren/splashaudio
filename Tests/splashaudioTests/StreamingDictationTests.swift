@@ -3,6 +3,14 @@ import WhisperKit
 @testable import splashaudio
 
 final class StreamingDictationTests: XCTestCase {
+    func testDecodeBudgetScalesWithAudioAndRetainsRoomForTheStreamingPrefix() {
+        let rate = DictationAudio.sampleRate
+        XCTAssertEqual(DictationModel.decodeTokenLimit(sampleCount: rate, prefixCount: 0), 32)
+        XCTAssertEqual(DictationModel.decodeTokenLimit(sampleCount: 4 * rate, prefixCount: 12), 60)
+        XCTAssertEqual(DictationModel.decodeTokenLimit(sampleCount: 60 * rate, prefixCount: 0), 192)
+        XCTAssertLessThan(DictationModel.decodeTokenLimit(sampleCount: rate, prefixCount: 500), 500)
+    }
+
     func testStablePrefixIsCommittedAndTailCanBeRevised() {
         var transcript = StreamingTranscript()
         transcript.update(
@@ -104,9 +112,10 @@ final class StreamingDictationTests: XCTestCase {
         let samples = try AudioProcessor.loadAudioAsFloatArray(fromPath: path)
         let transcriber = Transcriber()
         try await transcriber.loadModel()
+        let model = try await transcriber.currentModel()
 
         let buffer = StreamingBuffer()
-        let stream = Task { try await transcriber.transcribeStream(buffer) }
+        let stream = Task { try await model.transcribeStream(buffer) }
         defer { stream.cancel() }
         let chunkSize = DictationAudio.sampleRate / 5
         for start in stride(from: 0, to: samples.count, by: chunkSize) {
@@ -120,7 +129,7 @@ final class StreamingDictationTests: XCTestCase {
         let streamed = try await stream.value
         let streamingLatency = release.duration(to: clock.now)
         let batchStart = clock.now
-        let batchText = try await transcriber.transcribe(audioURL: url)
+        let batchText = try await model.transcribe(audioURL: url)
         let batchLatency = batchStart.duration(to: clock.now)
         let tailSeconds = Double(streamed.lastDecodeSamples) / Double(DictationAudio.sampleRate)
         let fullSeconds = Double(samples.count) / Double(DictationAudio.sampleRate)
@@ -142,9 +151,10 @@ final class StreamingDictationTests: XCTestCase {
         let chunkSize = rate / 5
         let transcriber = Transcriber()
         try await transcriber.loadModel()
+        let model = try await transcriber.currentModel()
 
         let buffer = StreamingBuffer()
-        let stream = Task { try await transcriber.transcribeStream(buffer) }
+        let stream = Task { try await model.transcribeStream(buffer) }
         defer { stream.cancel() }
         for start in stride(from: 0, to: liveSamples, by: chunkSize) {
             try await Task.sleep(nanoseconds: 200_000_000)

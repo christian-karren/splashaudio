@@ -46,28 +46,28 @@ final class AppStateTests: XCTestCase {
     }
 
     func testKeySetupRoutesLocallyWithoutAccessibilityAndNeverFallsThroughToPaste() {
-        XCTAssertEqual(AppState.idle.dictationDestination(
+        XCTAssertEqual(AppState.idle.dictationStart(
             setupIsKey: true, microphoneGranted: true, accessibilityGranted: false, externalTarget: nil
-        ), .setup)
-        XCTAssertEqual(AppState.idle.dictationDestination(
+        ), .available(.setup))
+        XCTAssertEqual(AppState.idle.dictationStart(
             setupIsKey: true, microphoneGranted: true, accessibilityGranted: true, externalTarget: 42
-        ), .setup)
-        XCTAssertEqual(AppState.idle.dictationDestination(
+        ), .available(.setup))
+        XCTAssertEqual(AppState.idle.dictationStart(
             setupIsKey: false, microphoneGranted: true, accessibilityGranted: true, externalTarget: 42
-        ), .external(42))
-        XCTAssertNil(AppState.idle.dictationDestination(
+        ), .available(.external(42)))
+        XCTAssertEqual(AppState.idle.dictationStart(
             setupIsKey: false, microphoneGranted: true, accessibilityGranted: false, externalTarget: 42
-        ))
-        XCTAssertNil(AppState.idle.dictationDestination(
+        ), .blocked("Allow Accessibility in Splash Audio Setup to dictate into other apps."))
+        XCTAssertEqual(AppState.idle.dictationStart(
             setupIsKey: false, microphoneGranted: true, accessibilityGranted: true, externalTarget: nil
-        ))
-        XCTAssertNil(AppState.idle.dictationDestination(
+        ), .blocked("Open Splash Audio Setup to practice, or focus another app to dictate there."))
+        XCTAssertEqual(AppState.idle.dictationStart(
             setupIsKey: true, microphoneGranted: false, accessibilityGranted: true, externalTarget: 42
-        ))
-        for state in [AppState.loading("Loading"), .recording, .transcribing] {
-            XCTAssertNil(state.dictationDestination(
+        ), .blocked("Allow Microphone access in Splash Audio Setup to record."))
+        for state in [AppState.loading("Loading"), .modelFailed("Offline"), .recording, .transcribing] {
+            XCTAssertEqual(state.dictationStart(
                 setupIsKey: true, microphoneGranted: true, accessibilityGranted: true, externalTarget: 42
-            ))
+            ), .blocked(state.title))
         }
     }
 

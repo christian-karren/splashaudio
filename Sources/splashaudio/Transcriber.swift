@@ -51,11 +51,16 @@ actor Transcriber {
     }
 
     private static let modelRepository = "argmaxinc/whisperkit-coreml"
-    private var pipeline: WhisperKit?
+    private var model: DictationModel?
+
+    func currentModel() throws -> DictationModel {
+        guard let model else { throw Failure.modelNotLoaded }
+        return model
+    }
 
     func loadStarterModel(from folder: URL) async throws {
-        pipeline = try await Self.loadStarterModel(from: folder) { folder in
-            try await WhisperKit(WhisperKitConfig(
+        model = try await Self.loadStarterModel(from: folder) { folder in
+            try await Self.makeModel(WhisperKitConfig(
                 model: "openai_whisper-tiny.en",
                 modelFolder: folder.path,
                 tokenizerFolder: folder,
@@ -85,7 +90,21 @@ actor Transcriber {
             for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true
         )
         let cache = support.appendingPathComponent("Splash Audio", isDirectory: true)
-        pipeline = try await Self.loadModel(variant: model, cache: cache, download: {
+        let upgrade = Task.detached(priority: .utility) {
+            try await Self.prepareModel(variant: model, cache: cache, onProgress: onProgress)
+        }
+        self.model = try await withTaskCancellationHandler {
+            try await upgrade.value
+        } onCancel: {
+            upgrade.cancel()
+        }
+        NSLog("splashaudio: \(model) warmed and ready")
+    }
+
+    private static func prepareModel(
+        variant model: String, cache: URL, onProgress: @escaping @Sendable (ModelProgress) -> Void
+    ) async throws -> DictationModel {
+        try await Self.loadModel(variant: model, cache: cache, download: {
             try await WhisperKit.download(variant: model, downloadBase: cache, from: Self.modelRepository) { progress in
                 onProgress(ModelProgress(downloadFraction: progress.fractionCompleted))
             }
@@ -101,7 +120,7 @@ actor Transcriber {
                 download: false
             )
             do {
-                return try await WhisperKit(config)
+                return try await makeModel(config)
             } catch {
                 throw ModelLoadFailure(folder: modelFolder, underlying: error)
             }
@@ -110,6 +129,12 @@ actor Transcriber {
             let variant: ModelVariant = model == "openai_whisper-base.en" ? .baseEn : .smallEn
             _ = try await ModelUtilities.loadTokenizer(for: variant, tokenizerFolder: modelFolder)
         })
+    }
+
+    private static func makeModel(_ config: WhisperKitConfig) async throws -> DictationModel {
+        let model = DictationModel(pipeline: try await WhisperKit(config))
+        try await model.warmUp()
+        return model
     }
 
     static func loadModel<Model>(
@@ -202,17 +227,30 @@ actor Transcriber {
         guard isNonemptyFile(file), let data = try? Data(contentsOf: file) else { return false }
         return (try? JSONSerialization.jsonObject(with: data)) is [String: Any]
     }
+}
+
+actor DictationModel {
+    private let pipeline: WhisperKit
+
+    fileprivate init(pipeline: WhisperKit) {
+        self.pipeline = pipeline
+    }
+
+    fileprivate func warmUp() async throws {
+        let _: [TranscriptionResult] = try await pipeline.transcribe(
+            audioArray: [Float](repeating: 0, count: DictationAudio.sampleRate),
+            decodeOptions: DecodingOptions(temperatureFallbackCount: 0, sampleLength: 16)
+        )
+    }
 
     func transcribe(audioURL: URL) async throws -> String? {
-        guard let pipeline else { throw Failure.modelNotLoaded }
         let samples = try AudioProcessor.loadAudioAsFloatArray(fromPath: audioURL.path)
         guard let range = DictationAudio.decodingRange(in: samples) else { return nil }
         let results = try await decode(Array(samples[range]), with: pipeline)
         return DictationAudio.transcript(from: results.map(\.text))
     }
 
-    func transcribeStream(_ buffer: StreamingBuffer) async throws -> StreamResult {
-        guard let pipeline else { throw Failure.modelNotLoaded }
+    func transcribeStream(_ buffer: StreamingBuffer) async throws -> Transcriber.StreamResult {
         var transcript = StreamingTranscript()
         var lastAttempt = 0
         var lastDecodeSamples = 0
@@ -265,7 +303,7 @@ actor Transcriber {
                 }
             }
             if snapshot.finished {
-                return StreamResult(text: transcript.text, lastDecodeSamples: lastDecodeSamples)
+                return Transcriber.StreamResult(text: transcript.text, lastDecodeSamples: lastDecodeSamples)
             }
         }
     }
@@ -279,15 +317,24 @@ actor Transcriber {
     ) async throws -> [TranscriptionResult] {
         let windowSamples = pipeline.featureExtractor.windowSamples ?? Constants.defaultWindowSamples
         let fitsOneWindow = samples.count <= windowSamples
+        let prefix = fitsOneWindow && !prefixTokens.isEmpty ? prefixTokens : nil
         return try await pipeline.transcribe(
             audioArray: samples,
             decodeOptions: DecodingOptions(
+                temperatureFallbackCount: 1,
+                sampleLength: Self.decodeTokenLimit(sampleCount: samples.count, prefixCount: prefix?.count ?? 0),
                 skipSpecialTokens: true,
                 wordTimestamps: wordTimestamps,
                 windowClipTime: 0,
                 // WhisperKit reuses the forced prefix for each decoder window.
-                prefixTokens: fitsOneWindow && !prefixTokens.isEmpty ? prefixTokens : nil
+                prefixTokens: prefix
             )
         )
+    }
+
+    static func decodeTokenLimit(sampleCount: Int, prefixCount: Int) -> Int {
+        let seconds = Double(sampleCount) / Double(DictationAudio.sampleRate)
+        let tokens = min(192, max(32, Int((seconds * 8).rounded(.up)) + 16))
+        return min(Constants.maxTokenContext - 1, tokens + prefixCount)
     }
 }
