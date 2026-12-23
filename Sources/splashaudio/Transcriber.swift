@@ -37,6 +37,7 @@ actor Transcriber {
         case modelNotLoaded
         case invalidStarterModel
         case decodeLimitReached
+        case warmUpSkippedInference
     }
 
     private struct ModelLoadFailure: LocalizedError {
@@ -241,10 +242,19 @@ actor DictationModel {
     }
 
     fileprivate func warmUp() async throws {
-        let _: [TranscriptionResult] = try await pipeline.transcribe(
+        let start = ContinuousClock.now
+        let results = try await pipeline.transcribe(
             audioArray: [Float](repeating: 0, count: DictationAudio.sampleRate),
-            decodeOptions: DecodingOptions(temperatureFallbackCount: 0, sampleLength: 16)
+            decodeOptions: DecodingOptions(temperatureFallbackCount: 0, sampleLength: 16, windowClipTime: 0)
         )
+        try Self.checkWarmUp(results.map(\.timings))
+        NSLog("splashaudio: model warm-up inference took \(start.duration(to: .now))")
+    }
+
+    static func checkWarmUp(_ timings: [TranscriptionTimings]) throws {
+        guard timings.contains(where: { $0.totalEncodingRuns > 0 && $0.totalDecodingLoops > 0 }) else {
+            throw Transcriber.Failure.warmUpSkippedInference
+        }
     }
 
     func transcribe(audioURL: URL) async throws -> String? {

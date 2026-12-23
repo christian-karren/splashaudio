@@ -3,6 +3,14 @@ import WhisperKit
 @testable import splashaudio
 
 final class StreamingDictationTests: XCTestCase {
+    func testWarmUpRequiresEncoderAndDecoderInference() {
+        XCTAssertThrowsError(try DictationModel.checkWarmUp([TranscriptionTimings()]))
+        XCTAssertThrowsError(try DictationModel.checkWarmUp([TranscriptionTimings(totalEncodingRuns: 1)]))
+        XCTAssertNoThrow(try DictationModel.checkWarmUp([
+            TranscriptionTimings(totalEncodingRuns: 1, totalDecodingLoops: 1)
+        ]))
+    }
+
     func testDecodeBudgetScalesWithAudioAndRetainsRoomForTheStreamingPrefix() {
         let rate = DictationAudio.sampleRate
         XCTAssertEqual(DictationModel.decodeTokenLimit(sampleCount: rate, prefixCount: 0), 64)
