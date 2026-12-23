@@ -94,6 +94,15 @@ final class AppStateTests: XCTestCase {
         XCTAssertEqual(attempts, 2)
     }
 
+    func testClosingSetupDiscardsOnlyActivePractice() {
+        for state in [AppState.recording, .transcribing] {
+            XCTAssertTrue(state.discardsOnSetupClose(destination: .setup))
+            XCTAssertFalse(state.discardsOnSetupClose(destination: .external(42)))
+            XCTAssertFalse(state.discardsOnSetupClose(destination: nil))
+        }
+        XCTAssertFalse(AppState.idle.discardsOnSetupClose(destination: .setup))
+    }
+
     func testMenuBarAppearanceKeepsWarningsOnTheSplashGlyph() {
         for state in [AppState.modelFailed("Offline"), .needsAccessibility, .needsMicrophone, .hotkeyUnavailable, .error("Paste failed")] {
             XCTAssertEqual(state.menuBarAppearance, .warning)

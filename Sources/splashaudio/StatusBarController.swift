@@ -52,6 +52,10 @@ enum AppState: Equatable {
         return .external(externalTarget)
     }
 
+    func discardsOnSetupClose(destination: DictationDestination?) -> Bool {
+        destination == .setup && (self == .recording || self == .transcribing)
+    }
+
     var menuBarAppearance: MenuBarAppearance {
         switch self {
         case .loading: return .loading

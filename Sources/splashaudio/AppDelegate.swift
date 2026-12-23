@@ -12,6 +12,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var streamingTask: Task<String?, Error>?
     private var dictationHotkey = DictationHotkey()
     private var recordingDestination: DictationDestination?
+    private var finishingRecording: Task<Void, Never>?
     private var practiceTranscript: String?
     private var practiceDetail: String?
 
@@ -174,7 +175,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             controller.onRetryHotkey = { [weak self] in self?.retryHotkeyRegistration() }
             controller.onTogglePractice = { [weak self] in self?.togglePractice() }
             controller.onInstall = { [weak self] in self?.installInApplications() }
-            controller.onClose = { NSApp.setActivationPolicy(.accessory) }
+            controller.onClose = { [weak self] in
+                self?.discardPractice()
+                NSApp.setActivationPolicy(.accessory)
+            }
             setupWindow = controller
         }
         refreshState()
@@ -289,7 +293,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             accessibilityGranted: accessibilityGranted,
             hotkeyRegistered: hotkeyRegistration.isRegistered,
             hasTriedDictation: hasTriedDictation
-        ), modelUpgradeDetail: modelUpgradeDetail, practiceRecording: recordingDestination == .setup,
+        ), modelUpgradeDetail: modelUpgradeDetail, practiceRecording: state == .recording && recordingDestination == .setup,
             practiceTranscript: practiceTranscript, practiceDetail: practiceDetail)
         setupWindow?.setAccessibilityRecovery(
             canReset: showAccessibilityRecovery, isResetting: resettingAccessibility
@@ -404,7 +408,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func finishRecording() {
         guard state == .recording, let destination = recordingDestination else { return }
         dictationHotkey.recordingEnded()
-        recordingDestination = nil
         let streamingTask = self.streamingTask
         self.streamingTask = nil
         guard let recording = recorder.stop() else {
@@ -414,13 +417,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         if destination == .setup { practiceDetail = "Transcribing…" }
         setState(.transcribing)
-        Task {
+        finishingRecording = Task {
             defer {
                 if let url = recording.audioURL { try? FileManager.default.removeItem(at: url) }
             }
             do {
-                guard let text = try await finalText(from: streamingTask, backup: recording.audioURL),
-                      !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                let text = try await withTaskCancellationHandler {
+                    try await finalText(from: streamingTask, backup: recording.audioURL)
+                } onCancel: {
+                    streamingTask?.cancel()
+                }
+                guard !Task.isCancelled else { return }
+                guard let text, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
                     reportDictationResult(.noSpeech, destination: destination)
                     return
                 }
@@ -430,18 +438,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     practiceDetail = nil
                     hasTriedDictation = true
                     UserDefaults.standard.set(true, forKey: "HasPracticedDictation")
-                    setState(.idle)
+                    reportDictationResult(.idle, destination: destination)
                 case .external(let target):
                     if await paster.paste(text, to: target) {
-                        setState(.idle)
+                        reportDictationResult(.idle, destination: destination)
                     } else {
                         refreshPermissions()
-                        setState(.error(accessibilityGranted
+                        reportDictationResult(.error(accessibilityGranted
                             ? "Couldn’t paste — keep the original app active and try again"
-                            : "Couldn’t paste — Accessibility permission is required"))
+                            : "Couldn’t paste — Accessibility permission is required"), destination: destination)
                     }
                 }
             } catch {
+                guard !Task.isCancelled else { return }
                 NSLog("splashaudio: transcription failed: \(error)")
                 reportDictationResult(.error("Transcription failed — try again"), destination: destination)
             }
@@ -450,10 +459,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func reportDictationResult(_ result: AppState, destination: DictationDestination) {
         dictationHotkey.recordingEnded()
-        if destination == .setup {
+        recordingDestination = nil
+        finishingRecording = nil
+        if destination == .setup && result != .idle {
             practiceDetail = result == .noSpeech ? "No speech detected — try again." : result.title
         }
         setState(result)
+    }
+
+    private func discardPractice() {
+        guard state.discardsOnSetupClose(destination: recordingDestination) else { return }
+        streamingTask?.cancel()
+        streamingTask = nil
+        finishingRecording?.cancel()
+        if let url = recorder.stop()?.audioURL { try? FileManager.default.removeItem(at: url) }
+        practiceDetail = nil
+        reportDictationResult(.idle, destination: .setup)
     }
 
     private func finalText(from stream: Task<String?, Error>?, backup: URL?) async throws -> String? {
@@ -461,10 +482,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             do {
                 return try await stream.value
             } catch {
+                try Task.checkCancellation()
                 guard backup != nil else { throw error }
                 NSLog("splashaudio: streaming transcription failed, decoding backup: \(error)")
             }
         }
+        try Task.checkCancellation()
         guard let backup else { return nil }
         return try await transcriber.transcribe(audioURL: backup)
     }
@@ -472,6 +495,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationWillTerminate(_ notification: Notification) {
         permissionTimer?.invalidate()
         streamingTask?.cancel()
+        finishingRecording?.cancel()
         if let url = recorder?.stop()?.audioURL {
             try? FileManager.default.removeItem(at: url)
         }
