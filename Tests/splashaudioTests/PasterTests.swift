@@ -4,6 +4,22 @@ import XCTest
 
 final class PasterTests: XCTestCase {
     @MainActor
+    func testQuitRestoresClipboardSynchronouslyBeforePasteCleanupFinishes() async {
+        let clipboard = NSPasteboard.withUniqueName()
+        XCTAssertTrue(clipboard.setString("original", forType: .string))
+        let paster = Paster(pasteboard: clipboard, canPaste: { _ in true }, sendPaste: { _ in true })
+        let pasted = await paster.paste("dictated", to: 42) {
+            XCTAssertEqual(clipboard.string(forType: .string), "dictated")
+            paster.prepareToQuit()
+            XCTAssertEqual(clipboard.string(forType: .string), "original")
+            clipboard.clearContents()
+            XCTAssertTrue(clipboard.setString("new copy", forType: .string))
+        }
+        XCTAssertTrue(pasted)
+        XCTAssertEqual(clipboard.string(forType: .string), "new copy")
+    }
+
+    @MainActor
     func testDispatchLetsNextDictationStartWhileClipboardRestoresInOrder() async {
         let clipboard = NSPasteboard.withUniqueName()
         XCTAssertTrue(clipboard.setString("original", forType: .string))

@@ -14,6 +14,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var recordingDestination: DictationDestination?
     private var recordingModel: Task<DictationModel, Error>?
     private var finishingRecording: Task<Void, Never>?
+    private var clipboardRestoreID: UUID?
     private var practiceTranscript: String?
     private var practiceDetail: String?
 
@@ -52,7 +53,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         hotkey.onPress = { [weak self] time in
             guard let self else { return }
             self.refreshPermissions()
-            let start = self.state.dictationStart(
+            let start = (self.clipboardRestoreID == nil ? self.state : .idle).dictationStart(
                 setupIsKey: self.setupWindow?.window?.isKeyWindow == true,
                 microphoneGranted: self.microphoneGranted,
                 accessibilityGranted: self.accessibilityGranted,
@@ -396,6 +397,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func startRecording(to destination: DictationDestination) {
+        clipboardRestoreID = nil
         if destination == .setup {
             practiceTranscript = nil
             practiceDetail = nil
@@ -454,10 +456,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     UserDefaults.standard.set(true, forKey: "HasPracticedDictation")
                     reportDictationResult(.idle, destination: destination)
                 case .external(let target):
+                    let restoreID = UUID()
                     let dispatched = await paster.paste(text, to: target) {
-                        self.reportDictationResult(.idle, destination: destination)
+                        self.clipboardRestoreID = restoreID
                     }
-                    if !dispatched && !Task.isCancelled {
+                    guard !Task.isCancelled else { return }
+                    if dispatched {
+                        if clipboardRestoreID == restoreID {
+                            reportDictationResult(.idle, destination: destination)
+                        }
+                    } else {
                         refreshPermissions()
                         reportDictationResult(.error(accessibilityGranted
                             ? "Couldn’t paste — keep the original app active and try again"
@@ -473,6 +481,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func reportDictationResult(_ result: AppState, destination: DictationDestination) {
+        clipboardRestoreID = nil
         dictationHotkey.recordingEnded()
         recordingDestination = nil
         finishingRecording = nil
@@ -516,6 +525,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         streamingTask?.cancel()
         recordingModel?.cancel()
         finishingRecording?.cancel()
+        paster?.prepareToQuit()
         if let url = recorder?.stop()?.audioURL {
             try? FileManager.default.removeItem(at: url)
         }

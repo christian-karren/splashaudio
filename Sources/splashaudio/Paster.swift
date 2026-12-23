@@ -8,6 +8,8 @@ final class Paster {
     private let canPaste: @MainActor (pid_t) -> Bool
     private let sendPaste: @MainActor (pid_t) -> Bool
     private var pendingPaste: Task<Bool, Never>?
+    private var pendingRestore: (items: [[NSPasteboard.PasteboardType: Data]], changeCount: Int)?
+    private var isQuitting = false
 
     convenience init() {
         self.init(pasteboard: .general, canPaste: {
@@ -46,7 +48,7 @@ final class Paster {
     }
 
     private func dispatchPaste(_ text: String, to target: pid_t, didDispatch: @MainActor () -> Void) async -> Bool {
-        guard !Task.isCancelled, canPaste(target) else { return false }
+        guard !isQuitting, !Task.isCancelled, canPaste(target) else { return false }
         let savedItems = snapshotPasteboard()
 
         let clearedCount = pasteboard.clearContents()
@@ -58,16 +60,30 @@ final class Paster {
         }
 
         let pasteCount = pasteboard.changeCount
-        defer {
-            if pasteboard.changeCount == pasteCount { restorePasteboard(savedItems) }
-        }
+        pendingRestore = (savedItems, pasteCount)
+        defer { restorePendingClipboard() }
         try? await Task.sleep(nanoseconds: 50_000_000)
-        guard !Task.isCancelled, pasteboard.changeCount == pasteCount, canPaste(target), sendPaste(target) else {
+        guard !isQuitting, !Task.isCancelled, pasteboard.changeCount == pasteCount,
+              canPaste(target), sendPaste(target) else {
             return false
         }
         didDispatch()
         try? await Task.sleep(nanoseconds: 400_000_000)
         return true
+    }
+
+    func prepareToQuit() {
+        isQuitting = true
+        pendingPaste?.cancel()
+        restorePendingClipboard()
+    }
+
+    private func restorePendingClipboard() {
+        guard let pendingRestore else { return }
+        self.pendingRestore = nil
+        if pasteboard.changeCount == pendingRestore.changeCount {
+            restorePasteboard(pendingRestore.items)
+        }
     }
 
     private static func sendCommandV(to target: pid_t) -> Bool {
