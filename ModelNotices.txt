@@ -1,0 +1,8 @@
+The bundled tiny.en Core ML model is from Argmax’s whisperkit-coreml
+repository (MIT); see WhisperKit-LICENSE.txt.
+https://huggingface.co/argmaxinc/whisperkit-coreml
+
+The bundled tokenizer is from OpenAI’s whisper-tiny.en model repository
+(Apache License 2.0); see Apache-2.0.txt.
+https://huggingface.co/openai/whisper-tiny.en
+https://www.apache.org/licenses/LICENSE-2.0

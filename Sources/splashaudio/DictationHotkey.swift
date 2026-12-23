@@ -12,11 +12,11 @@ struct DictationHotkey {
     }
 
     private var mode = Mode.idle
-    private var isDown = false
+    private var downSince: Double?
 
     mutating func press(at time: Double, canStart: Bool) -> Action? {
-        guard !isDown else { return nil }
-        isDown = true
+        guard downSince == nil else { return nil }
+        downSince = time
         switch mode {
         case .idle:
             guard canStart else { return .unavailable }
@@ -31,8 +31,8 @@ struct DictationHotkey {
     }
 
     mutating func release(at time: Double) -> Action? {
-        guard isDown else { return nil }
-        isDown = false
+        guard let downSince, time >= downSince else { return nil }
+        self.downSince = nil
         guard case .held(let start) = mode else { return nil }
         if time - start < 0.3 {
             mode = .latched
@@ -42,7 +42,19 @@ struct DictationHotkey {
         return .stop
     }
 
-    mutating func recordingFailed() {
+    mutating func recoverMissingRelease(at time: Double, shortcutIsDown: Bool) -> Action? {
+        guard let downSince, !shortcutIsDown, time - downSince >= 0.3 else { return nil }
+        self.downSince = nil
+        guard case .held = mode else { return nil }
+        mode = .idle
+        return .stop
+    }
+
+    mutating func startedWithButton() {
+        mode = .latched
+    }
+
+    mutating func recordingEnded() {
         mode = .idle
     }
 }
