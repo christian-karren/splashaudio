@@ -7,6 +7,7 @@ final class Paster {
     private let pasteboard: NSPasteboard
     private let canPaste: @MainActor (pid_t) -> Bool
     private let sendPaste: @MainActor (pid_t) -> Bool
+    private var pendingPaste: Task<Bool, Never>?
 
     convenience init() {
         self.init(pasteboard: .general, canPaste: {
@@ -30,8 +31,22 @@ final class Paster {
         return active.processIdentifier
     }
 
-    func paste(_ text: String, to target: pid_t) async -> Bool {
-        guard canPaste(target) else { return false }
+    func paste(_ text: String, to target: pid_t, didDispatch: @escaping @MainActor () -> Void = {}) async -> Bool {
+        let previous = pendingPaste
+        let operation = Task {
+            _ = await previous?.value
+            return await self.dispatchPaste(text, to: target, didDispatch: didDispatch)
+        }
+        pendingPaste = operation
+        return await withTaskCancellationHandler {
+            await operation.value
+        } onCancel: {
+            operation.cancel()
+        }
+    }
+
+    private func dispatchPaste(_ text: String, to target: pid_t, didDispatch: @MainActor () -> Void) async -> Bool {
+        guard !Task.isCancelled, canPaste(target) else { return false }
         let savedItems = snapshotPasteboard()
 
         let clearedCount = pasteboard.clearContents()
@@ -50,6 +65,7 @@ final class Paster {
         guard !Task.isCancelled, pasteboard.changeCount == pasteCount, canPaste(target), sendPaste(target) else {
             return false
         }
+        didDispatch()
         try? await Task.sleep(nanoseconds: 400_000_000)
         return true
     }

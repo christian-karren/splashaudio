@@ -18,6 +18,13 @@ final class HotkeyManager {
     private var hotKeyRef: EventHotKeyRef?
     private var handlerRef: EventHandlerRef?
 
+    func checkForMissingRelease(_ check: (Double, Bool) -> Void) {
+        let flags = CGEventSource.flagsState(.combinedSessionState)
+        let isDown = flags.contains([.maskCommand, .maskShift])
+            && CGEventSource.keyState(.combinedSessionState, key: CGKeyCode(kVK_ANSI_Semicolon))
+        check(GetCurrentEventTime(), isDown)
+    }
+
     func register(reportFailure: Bool) -> Bool {
         let keyID = EventHotKeyID(signature: fourCharCode("SPLA"), id: 1)
         // Cmd+Shift+; — Cmd+Option+Space is reserved by Spotlight on macOS and

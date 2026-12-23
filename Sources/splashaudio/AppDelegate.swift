@@ -64,7 +64,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             case .stop:
                 self.finishRecording()
             case .unavailable:
-                if case .blocked(let reason) = start { self.statusBar.showDictationNotice(reason) }
+                if self.state == .transcribing {
+                    self.statusBar.showDictationNotice("Finishing the previous dictation — press the shortcut again when Ready.")
+                } else if case .blocked(let reason) = start {
+                    self.statusBar.showDictationNotice(reason)
+                }
             case nil:
                 break
             }
@@ -83,6 +87,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         permissionTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
             DispatchQueue.main.async { [weak self] in
                 guard let self else { return }
+                self.hotkey.checkForMissingRelease { time, isDown in
+                    if self.dictationHotkey.recoverMissingRelease(at: time, shortcutIsDown: isDown) == .stop {
+                        self.finishRecording()
+                    }
+                }
                 self.refreshPermissions()
                 if !self.hotkeyRegistration.isRegistered {
                     self.retryHotkeyRegistration(reportFailure: false)
@@ -445,9 +454,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     UserDefaults.standard.set(true, forKey: "HasPracticedDictation")
                     reportDictationResult(.idle, destination: destination)
                 case .external(let target):
-                    if await paster.paste(text, to: target) {
-                        reportDictationResult(.idle, destination: destination)
-                    } else {
+                    let dispatched = await paster.paste(text, to: target) {
+                        self.reportDictationResult(.idle, destination: destination)
+                    }
+                    if !dispatched && !Task.isCancelled {
                         refreshPermissions()
                         reportDictationResult(.error(accessibilityGranted
                             ? "Couldn’t paste — keep the original app active and try again"
