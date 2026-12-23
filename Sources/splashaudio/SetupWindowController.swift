@@ -51,6 +51,8 @@ struct OnboardingProgress {
 final class SetupWindowController: NSWindowController, NSWindowDelegate {
     var onOpenMicrophoneSettings: (() -> Void)?
     var onOpenAccessibilitySettings: (() -> Void)?
+    var onRecheckAccessibility: (() -> Void)?
+    var onResetAccessibility: (() -> Void)?
     var onRetryModel: (() -> Void)?
     var onRetryHotkey: (() -> Void)?
     var onInstall: (() -> Void)?
@@ -62,6 +64,8 @@ final class SetupWindowController: NSWindowController, NSWindowDelegate {
     private let trial = OnboardingRow(number: 4, title: "Try dictation")
     private lazy var microphoneButton = NSButton(title: "Grant Microphone Access…", target: self, action: #selector(openMicrophoneSettings))
     private lazy var accessibilityButton = NSButton(title: "Open Accessibility Settings…", target: self, action: #selector(openAccessibilitySettings))
+    private lazy var recheckAccessibilityButton = NSButton(title: "I’ve Turned It On", target: self, action: #selector(recheckAccessibility))
+    private lazy var resetAccessibilityButton = NSButton(title: "Reset & Re-grant…", target: self, action: #selector(resetAccessibility))
     private lazy var retryButton = NSButton(title: "Retry Model Setup", target: self, action: #selector(retryModel))
     private lazy var detailsButton = NSButton(title: "Error Details…", target: self, action: #selector(showError))
     private lazy var retryHotkeyButton = NSButton(title: "Try Again", target: self, action: #selector(retryHotkey))
@@ -87,6 +91,8 @@ final class SetupWindowController: NSWindowController, NSWindowDelegate {
 
         microphone.addButton(microphoneButton)
         accessibility.addButton(accessibilityButton)
+        accessibility.addButton(recheckAccessibilityButton)
+        accessibility.addButton(resetAccessibilityButton)
         model.addButton(retryButton)
         model.addButton(detailsButton)
         trial.addButton(retryHotkeyButton)
@@ -116,7 +122,7 @@ final class SetupWindowController: NSWindowController, NSWindowDelegate {
 
     func windowWillClose(_ notification: Notification) { onClose?() }
 
-    func setProgress(_ progress: OnboardingProgress) {
+    func setProgress(_ progress: OnboardingProgress, modelUpgradeDetail: String? = nil) {
         microphone.update(complete: progress.microphoneGranted, detail: progress.microphoneGranted
             ? "Microphone access granted."
             : "Allow Splash Audio to listen when you dictate.")
@@ -137,7 +143,7 @@ final class SetupWindowController: NSWindowController, NSWindowDelegate {
             model.update(complete: false, detail: "Model setup failed. Open Error Details or retry.")
             errorDetail = detail
         case .complete:
-            model.update(complete: true, detail: "The local speech model is ready.")
+            model.update(complete: true, detail: modelUpgradeDetail ?? "The local speech model is ready.")
             errorDetail = nil
         }
         retryButton.isHidden = errorDetail == nil
@@ -149,9 +155,20 @@ final class SetupWindowController: NSWindowController, NSWindowDelegate {
 
     @objc private func openMicrophoneSettings() { onOpenMicrophoneSettings?() }
     @objc private func openAccessibilitySettings() { onOpenAccessibilitySettings?() }
+    @objc private func recheckAccessibility() { onRecheckAccessibility?() }
+    @objc private func resetAccessibility() { onResetAccessibility?() }
     @objc private func retryModel() { onRetryModel?() }
     @objc private func retryHotkey() { onRetryHotkey?() }
     @objc private func install() { onInstall?() }
+
+    func setAccessibilityRecovery(canRecheck: Bool, canReset: Bool) {
+        recheckAccessibilityButton.isHidden = !canRecheck || canReset
+        resetAccessibilityButton.isHidden = !canReset
+        if canReset {
+            accessibility.update(complete: false,
+                detail: "If Splash Audio is already on in Settings, macOS may still have an entry for an older copy.")
+        }
+    }
 
     @objc private func showError() {
         guard let window, let errorDetail else { return }

@@ -20,6 +20,9 @@ if [[ ! -x "${BIN_PATH}" ]]; then
 fi
 lipo "${BIN_PATH}" -verify_arch arm64 x86_64
 
+echo "==> Preparing the bundled English speech model…"
+python3 fetch-starter-model.py .build/starter-model
+
 echo "==> Assembling ${BUNDLE}…"
 rm -rf "${BUNDLE}"
 mkdir -p "${BUNDLE}/Contents/MacOS"
@@ -28,6 +31,10 @@ mkdir -p "${BUNDLE}/Contents/Resources"
 cp "${BIN_PATH}" "${BUNDLE}/Contents/MacOS/${APP_NAME}"
 cp Info.plist "${BUNDLE}/Contents/Info.plist"
 cp AppIcon.icns "${BUNDLE}/Contents/Resources/"
+ditto .build/starter-model "${BUNDLE}/Contents/Resources/StarterModel"
+cp .build/checkouts/WhisperKit/LICENSE "${BUNDLE}/Contents/Resources/WhisperKit-LICENSE.txt"
+cp ModelNotices.txt "${BUNDLE}/Contents/Resources/"
+cp .build/Apache-2.0.txt "${BUNDLE}/Contents/Resources/"
 
 # Bundle any WhisperKit Core ML resources that landed next to the binary.
 BIN_DIR="$(dirname "${BIN_PATH}")"
@@ -37,8 +44,20 @@ for resource in "${BIN_DIR}"/*.bundle; do
 done
 shopt -u nullglob
 
-echo "==> Ad-hoc codesigning…"
-codesign --force --deep --sign - "${BUNDLE}"
+identity="${SPLASHAUDIO_SIGNING_IDENTITY:--}"
+if [[ "${identity}" == "-" ]]; then
+    echo "==> Ad-hoc codesigning (local development)…"
+    codesign --force --sign - "${BUNDLE}"
+else
+    if [[ ! "${identity}" =~ ^[[:xdigit:]]{40}$ ]]; then
+        echo "SPLASHAUDIO_SIGNING_IDENTITY must be the signing certificate’s SHA-1 fingerprint." >&2
+        exit 1
+    fi
+    identifier=$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' Info.plist)
+    echo "==> Codesigning with the private release identity…"
+    codesign --force --timestamp=none --sign "${identity}" \
+        --requirements "=designated => identifier \"${identifier}\" and certificate leaf = H\"${identity}\"" "${BUNDLE}"
+fi
 
 echo ""
 echo "Built: $(pwd)/${BUNDLE}"

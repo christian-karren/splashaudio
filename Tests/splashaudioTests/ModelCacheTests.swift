@@ -5,6 +5,25 @@ final class ModelCacheTests: XCTestCase {
     private enum Failure: Error { case corrupt }
     private let variant = "openai_whisper-small.en"
 
+    func testStarterUsesLocalModelAndTokenizer() async throws {
+        let folder = try writeModel(in: makeCache())
+        for name in ["config.json", "tokenizer.json", "tokenizer_config.json"] {
+            try Data("{}".utf8).write(to: folder.appendingPathComponent(name))
+        }
+        let loaded = try await Transcriber.loadStarterModel(from: folder) { $0 }
+        XCTAssertEqual(loaded, folder)
+    }
+
+    func testStarterRejectsMissingLocalTokenizerBeforeLoading() async throws {
+        let folder = try writeModel(in: makeCache())
+        do {
+            _ = try await Transcriber.loadStarterModel(from: folder) { _ in
+                XCTFail("An incomplete bundle must not call the starter loader")
+            }
+            XCTFail("An incomplete bundle should be rejected")
+        } catch Transcriber.Failure.invalidStarterModel {}
+    }
+
     func testCompleteCachedModelDoesNotCallDownloader() async throws {
         let cache = try makeCache()
         let folder = try writeModel(in: cache)

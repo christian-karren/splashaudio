@@ -9,12 +9,12 @@ Open source under the MIT license — fork it, change it, ship it.
 ## Requirements
 
 - macOS 14 (Sonoma) or later, on an Apple silicon or Intel Mac
-- Internet access on first launch and ~500 MB free disk space for the default English model
+- No internet is required to start dictating in English. Allow about 500 MB of additional disk space for the optional higher-accuracy model.
 
 ## Install the private Mac build
 
 1. Quit any running copy of Splash Audio. Open the downloaded **.dmg**, then drag `Splash Audio.app` onto its **Applications** shortcut. Replace the previous copy if prompted. Builds 1 and 2 were called `splashaudio.app`: remove that older copy from **Applications** so you don't open it by mistake. If you downloaded the **.zip** instead, unzipping is only the first step: move the extracted app to **Applications**. You can also use **Install in Applications…** in the setup window if you opened an extracted copy elsewhere.
-2. In **Applications**, double-click `Splash Audio.app` (not the download). The private build is ad-hoc signed, not notarized. If macOS blocks it, check **System Settings → Privacy & Security** for **Open Anyway**. Use it only for a download you trust. If macOS blocks the download or installed app and doesn't offer **Open Anyway**, stop and contact the person who provided the build.
+2. In **Applications**, double-click `Splash Audio.app` (not the download). The private build is self-signed, not notarized. If macOS blocks it, check **System Settings → Privacy & Security** for **Open Anyway**. Use it only for a download you trust. If macOS blocks the download or installed app and doesn't offer **Open Anyway**, stop and contact the person who provided the build.
 3. **Splash Audio Setup** opens when you launch the app. Grant Microphone and Accessibility access, wait for the local speech model, then try the shortcut in another app’s text field. The checkmarks update as you complete each step. Closing Setup leaves Splash Audio running in the menu bar. If the mic-and-waves icon shows a yellow dot, open its menu and choose **Finish Setup…** or **Fix Shortcut…**. Otherwise, choose **Show Setup…** from the menu or reopen the app from **Applications**.
 
 ## Build & install
@@ -29,7 +29,16 @@ mv "Splash Audio.app" /Applications/
 open "/Applications/Splash Audio.app"
 ```
 
-The first build pulls WhisperKit from GitHub and compiles in release mode — a few minutes. Subsequent builds are fast.
+The first build pulls WhisperKit from GitHub and the pinned starter model from Hugging Face, then compiles in release mode. Subsequent builds reuse the files in `.build`.
+
+To package a private build, use the same **Splash Audio Private Release** code-signing identity in the login keychain on the release Mac each time. In Keychain Access, select a self-signed **Code Signing** certificate (Certificate Assistant → Create a Certificate) if provisioning a new release Mac. Reuse the existing identity when moving between build machines; store its private key securely outside the repository. Use the certificate fingerprint shown by `security find-identity -p codesigning`:
+
+```bash
+SPLASHAUDIO_SIGNING_IDENTITY=<40-hex-fingerprint> ./build-app.sh
+codesign -d -r- "Splash Audio.app"
+```
+
+The designated requirement should contain the bundle identifier and the certificate leaf, not a build-specific code hash. A new certificate or an upgrade from an older ad-hoc build may require granting permissions again. Unset the variable for local ad-hoc development builds. Test downloads with normal Gatekeeper settings; recipients should not install or trust a signing certificate.
 
 To create the drag-to-Applications disk image after building, run `./make-dmg.sh /path/to/SplashAudio.dmg` from a macOS desktop session. If macOS asks to let your terminal control Finder, allow it so the script can save the window layout.
 
@@ -38,7 +47,7 @@ To create the drag-to-Applications disk image after building, run `./make-dmg.sh
 1. **Microphone**: Choose **Open Microphone Settings…** in the setup window or menu, then click **Allow** in the macOS prompt. If you previously declined, the same button opens System Settings, where you can enable **Splash Audio**.
 2. **Accessibility** (required for Splash Audio to paste at the cursor): Choose **Open Accessibility Settings…** in the setup window or menu and enable **Splash Audio**. If it's missing, click `+` and add `/Applications/Splash Audio.app`.
 
-If macOS asks you to quit and reopen after a permission change, do so. If the menu says the shortcut is unavailable, free up **⌘⇧;** in the app using it. Splash Audio retries automatically, or you can click **Try Again** in Setup.
+If the switch is already on but Setup still shows Accessibility as missing, choose **I’ve Turned It On** to check again, then **Reset & Re-grant…** if offered. This clears only Splash Audio’s Accessibility entry; add the copy in Applications and turn it on again. If macOS asks you to quit and reopen after a permission change, do so. If the menu says the shortcut is unavailable, free up **⌘⇧;** in the app using it. Splash Audio retries automatically, or you can click **Try Again** in Setup.
 
 ## Usage
 
@@ -48,7 +57,7 @@ If macOS asks you to quit and reopen after a permission change, do so. If the me
 - If no speech is detected, nothing is pasted. The menu distinguishes no speech from a failed transcription.
 - Works in any app — including terminal apps like Terminal and iTerm.
 
-On first launch, Splash Audio downloads the more accurate `small.en` model (~490 MB) to `~/Library/Application Support/Splash Audio/`. The setup window and menu bar show download progress and then switch to **Loading model…** while it prepares for dictation. Upgrading from builds 1 or 2 may require another model download. If setup fails, use **Error Details…** in the setup window to see why, then choose **Retry Model Setup**. Audio stays on your Mac.
+Splash Audio starts with a bundled `tiny.en` English model and no separate download. It prepares the more accurate `small.en` model (~490 MB) in the background and shows progress in Setup. If the upgrade is unavailable, you can keep dictating with the built-in model; Splash Audio retries on the next launch. The larger model is cached in `~/Library/Application Support/Splash Audio/`. If no model loads, use **Error Details…** in Setup, then **Retry Model Setup**. Audio stays on your Mac.
 
 ## How it works
 

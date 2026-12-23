@@ -13,6 +13,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var dictationHotkey = DictationHotkey()
 
     private var accessibilityGranted = false
+    private var accessibilityRecovery = AccessibilityRecovery()
+    private var showAccessibilityRecovery = false
     private var microphoneStatus: AVAuthorizationStatus = .notDetermined
     private var microphoneGranted: Bool { microphoneStatus == .authorized }
     private var hotkeyRegistration = HotkeyRegistration()
@@ -20,6 +22,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var permissionTimer: Timer?
     private var setupWindow: SetupWindowController?
     private var state: AppState = .loading("Preparing model…")
+    private var modelUpgradeDetail: String?
     private let installation = AppInstallation(
         source: Bundle.main.bundleURL,
         applicationsDirectory: URL(fileURLWithPath: "/Applications", isDirectory: true)
@@ -31,7 +34,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         statusBar = StatusBarController()
         statusBar.onQuit = { NSApp.terminate(nil) }
         statusBar.onShowSetup = { [weak self] in self?.showSetup() }
-        statusBar.onOpenAccessibilitySettings = { Self.openAccessibilitySettings() }
+        statusBar.onOpenAccessibilitySettings = { [weak self] in self?.openAccessibilitySettings() }
         statusBar.onOpenMicrophoneSettings = { [weak self] in self?.requestMicrophoneAccess() }
         statusBar.onRetryModel = { [weak self] in self?.retryModel() }
 
@@ -70,12 +73,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         guard statusBar != nil else { return false }
+        refreshPermissions()
         retryHotkeyRegistration(reportFailure: false)
         showSetup()
         return false
     }
 
     func applicationDidBecomeActive(_ notification: Notification) {
+        guard statusBar != nil else { return }
+        refreshPermissions()
         retryHotkeyRegistration(reportFailure: false)
     }
 
@@ -140,7 +146,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func showSetup() {
         if setupWindow == nil {
             let controller = SetupWindowController(offersInstall: installation.canOfferInstall)
-            controller.onOpenAccessibilitySettings = { Self.openAccessibilitySettings() }
+            controller.onOpenAccessibilitySettings = { [weak self] in self?.openAccessibilitySettings() }
+            controller.onRecheckAccessibility = { [weak self] in
+                self?.accessibilityRecovery.rechecked()
+                self?.refreshPermissions()
+            }
+            controller.onResetAccessibility = { [weak self] in self?.resetAccessibility() }
             controller.onOpenMicrophoneSettings = { [weak self] in self?.requestMicrophoneAccess() }
             controller.onRetryModel = { [weak self] in self?.retryModel() }
             controller.onRetryHotkey = { [weak self] in self?.retryHotkeyRegistration() }
@@ -191,6 +202,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         setState(.loading("Checking model files…"))
         Task { [weak self] in
             guard let self else { return }
+            var usingStarter = false
+            if let starter = Bundle.main.url(forResource: "StarterModel", withExtension: nil) {
+                do {
+                    try await self.transcriber.loadStarterModel(from: starter)
+                    usingStarter = true
+                    self.modelUpgradeDetail = "The built-in English model is ready. Checking for the higher-accuracy model…"
+                    self.setState(.idle)
+                    NSLog("splashaudio: built-in speech model ready")
+                } catch {
+                    NSLog("splashaudio: built-in speech model could not load: \(error)")
+                }
+            }
             let (updates, continuation) = AsyncStream<Transcriber.ModelProgress>.makeStream(bufferingPolicy: .bufferingNewest(1))
             let load = Task {
                 defer { continuation.finish() }
@@ -199,14 +222,32 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 }
             }
             for await progress in updates {
-                let next = AppState.loading(progress.title)
-                if self.state != next { self.setState(next) }
+                if usingStarter {
+                    let detail = "The built-in English model is ready. \(progress.upgradeTitle)"
+                    if self.modelUpgradeDetail != detail {
+                        self.modelUpgradeDetail = detail
+                        self.refreshState()
+                    }
+                } else {
+                    let next = AppState.loading(progress.title)
+                    if self.state != next { self.setState(next) }
+                }
             }
             do {
                 try await load.value
-                self.setState(.idle)
+                if usingStarter {
+                    self.modelUpgradeDetail = nil
+                    self.refreshState()
+                } else {
+                    self.setState(.idle)
+                }
             } catch {
-                self.setState(.modelFailed(error.localizedDescription))
+                if usingStarter {
+                    self.modelUpgradeDetail = "The built-in English model is ready. The higher-accuracy model will retry on the next launch."
+                    self.refreshState()
+                } else {
+                    self.setState(.modelFailed(error.localizedDescription))
+                }
                 NSLog("splashaudio: model load failed: \(error)")
             }
         }
@@ -230,7 +271,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             accessibilityGranted: accessibilityGranted,
             hotkeyRegistered: hotkeyRegistration.isRegistered,
             hasTriedDictation: hasTriedDictation
-        ))
+        ), modelUpgradeDetail: modelUpgradeDetail)
+        setupWindow?.setAccessibilityRecovery(
+            canRecheck: !accessibilityGranted && accessibilityRecovery.hasOpenedSettings,
+            canReset: showAccessibilityRecovery
+        )
     }
 
     private var presentedState: AppState {
@@ -244,15 +289,64 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func refreshPermissions() {
         let accessibility = AXIsProcessTrusted()
         let microphone = AVCaptureDevice.authorizationStatus(for: .audio)
-        guard accessibilityGranted != accessibility || microphoneStatus != microphone else { return }
+        if accessibility { accessibilityRecovery.clear() }
+        let canReset = !accessibility && accessibilityRecovery.canReset()
+        guard accessibilityGranted != accessibility || microphoneStatus != microphone
+                || showAccessibilityRecovery != canReset else { return }
+        showAccessibilityRecovery = canReset
         accessibilityGranted = accessibility
         microphoneStatus = microphone
         refreshState()
     }
 
-    static func openAccessibilitySettings() {
+    private func openAccessibilitySettings() {
+        accessibilityRecovery.openedSettings()
         let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!
         NSWorkspace.shared.open(url)
+        refreshPermissions()
+        refreshState()
+    }
+
+    private func resetAccessibility() {
+        refreshPermissions()
+        guard !accessibilityGranted, showAccessibilityRecovery,
+              let identifier = Bundle.main.bundleIdentifier, let window = setupWindow?.window else { return }
+        let confirmation = NSAlert()
+        confirmation.messageText = "Reset Splash Audio’s Accessibility permission?"
+        confirmation.informativeText = "Only Splash Audio’s entry will be reset. You’ll need to turn it on again in System Settings."
+        confirmation.addButton(withTitle: "Reset & Re-grant")
+        confirmation.addButton(withTitle: "Cancel")
+        confirmation.beginSheetModal(for: window) { [weak self] response in
+            guard let self, response == .alertFirstButtonReturn else { return }
+            self.refreshPermissions()
+            guard !self.accessibilityGranted else { return }
+            let reset = Process()
+            reset.executableURL = URL(fileURLWithPath: "/usr/bin/tccutil")
+            reset.arguments = ["reset", "Accessibility", identifier]
+            reset.terminationHandler = { [weak self] process in
+                let success = process.terminationReason == .exit && process.terminationStatus == 0
+                Task { @MainActor [weak self] in self?.finishAccessibilityReset(success: success) }
+            }
+            do {
+                try reset.run()
+            } catch {
+                self.finishAccessibilityReset(success: false)
+            }
+        }
+    }
+
+    private func finishAccessibilityReset(success: Bool) {
+        if success {
+            accessibilityRecovery.clear()
+            let prompt = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true]
+            _ = AXIsProcessTrustedWithOptions(prompt as CFDictionary)
+            openAccessibilitySettings()
+        } else if let window = setupWindow?.window {
+            let alert = NSAlert()
+            alert.messageText = "Couldn’t reset Splash Audio’s permission"
+            alert.informativeText = "In Accessibility settings, remove the old Splash Audio entry with −, then add the copy in Applications with + and turn it on."
+            alert.beginSheetModal(for: window)
+        }
     }
 
     private func requestMicrophoneAccess() {

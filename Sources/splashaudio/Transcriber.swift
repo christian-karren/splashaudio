@@ -17,6 +17,13 @@ actor Transcriber {
             case .loading: return "Loading model…"
             }
         }
+
+        var upgradeTitle: String {
+            switch self {
+            case .downloading(let percent): return "Downloading the higher-accuracy model — \(percent)%."
+            case .loading: return "Preparing the higher-accuracy model…"
+            }
+        }
     }
 
     struct StreamResult {
@@ -26,6 +33,7 @@ actor Transcriber {
 
     enum Failure: Error {
         case modelNotLoaded
+        case invalidStarterModel
     }
 
     private struct ModelLoadFailure: LocalizedError {
@@ -44,6 +52,30 @@ actor Transcriber {
 
     private static let modelRepository = "argmaxinc/whisperkit-coreml"
     private var pipeline: WhisperKit?
+
+    func loadStarterModel(from folder: URL) async throws {
+        pipeline = try await Self.loadStarterModel(from: folder) { folder in
+            try await WhisperKit(WhisperKitConfig(
+                model: "openai_whisper-tiny.en",
+                modelFolder: folder.path,
+                tokenizerFolder: folder,
+                verbose: false,
+                logLevel: .error,
+                load: true,
+                download: false
+            ))
+        }
+    }
+
+    static func loadStarterModel<Model>(
+        from folder: URL, load: (URL) async throws -> Model
+    ) async throws -> Model {
+        guard modelFiles(in: folder).allSatisfy(isNonemptyFile),
+              tokenizerFiles(in: folder).allSatisfy(isJSONFile) else {
+            throw Failure.invalidStarterModel
+        }
+        return try await load(folder)
+    }
 
     func loadModel(onProgress: @escaping @Sendable (ModelProgress) -> Void = { _ in }) async throws {
         let model = UserDefaults.standard.string(forKey: "DictationModel") == "base.en"
@@ -131,12 +163,11 @@ actor Transcriber {
     private static func prepareTokenizer(in modelFolder: URL, variant: String, download: (URL) async throws -> Void) async throws {
         let tokenizer = variant.replacingOccurrences(of: "openai_", with: "", options: .anchored)
         let repoFolder = modelFolder.appendingPathComponent("models/openai/\(tokenizer)", isDirectory: true)
-        let names = ["tokenizer.json", "tokenizer_config.json", "config.json"]
-        let repoFiles = names.map { repoFolder.appendingPathComponent($0) }
+        let repoFiles = tokenizerFiles(in: repoFolder)
         let repoIncomplete = try removeInvalidFiles(repoFiles, validating: isJSONFile)
         if !repoIncomplete { return }
 
-        let bundledFiles = names.map { modelFolder.appendingPathComponent($0) }
+        let bundledFiles = tokenizerFiles(in: modelFolder)
         if bundledFiles.allSatisfy(isJSONFile) {
             // WhisperKit prefers the repo-based cache whenever its tokenizer.json exists.
             if FileManager.default.fileExists(atPath: repoFiles[0].path) {
@@ -145,6 +176,10 @@ actor Transcriber {
             return
         }
         try await download(modelFolder)
+    }
+
+    private static func tokenizerFiles(in folder: URL) -> [URL] {
+        ["tokenizer.json", "tokenizer_config.json", "config.json"].map { folder.appendingPathComponent($0) }
     }
 
     private static func removeInvalidFiles(_ urls: [URL], validating isValid: (URL) -> Bool) throws -> Bool {
@@ -169,13 +204,15 @@ actor Transcriber {
     }
 
     func transcribe(audioURL: URL) async throws -> String? {
+        guard let pipeline else { throw Failure.modelNotLoaded }
         let samples = try AudioProcessor.loadAudioAsFloatArray(fromPath: audioURL.path)
         guard let range = DictationAudio.decodingRange(in: samples) else { return nil }
-        let results = try await decode(Array(samples[range]))
+        let results = try await decode(Array(samples[range]), with: pipeline)
         return DictationAudio.transcript(from: results.map(\.text))
     }
 
     func transcribeStream(_ buffer: StreamingBuffer) async throws -> StreamResult {
+        guard let pipeline else { throw Failure.modelNotLoaded }
         var transcript = StreamingTranscript()
         var lastAttempt = 0
         var lastDecodeSamples = 0
@@ -192,6 +229,7 @@ actor Transcriber {
                 let range = start..<active.upperBound
                 let results = try await decode(
                     Array(snapshot.samples[range]),
+                    with: pipeline,
                     wordTimestamps: !snapshot.finished,
                     prefixTokens: transcript.prefixTokens
                 )
@@ -237,9 +275,8 @@ actor Transcriber {
     }
 
     private func decode(
-        _ samples: [Float], wordTimestamps: Bool = false, prefixTokens: [Int] = []
+        _ samples: [Float], with pipeline: WhisperKit, wordTimestamps: Bool = false, prefixTokens: [Int] = []
     ) async throws -> [TranscriptionResult] {
-        guard let pipeline else { throw Failure.modelNotLoaded }
         let windowSamples = pipeline.featureExtractor.windowSamples ?? Constants.defaultWindowSamples
         let fitsOneWindow = samples.count <= windowSamples
         return try await pipeline.transcribe(
