@@ -1,4 +1,6 @@
+import CoreML
 import Foundation
+import os
 import WhisperKit
 
 actor Transcriber {
@@ -34,6 +36,7 @@ actor Transcriber {
     enum Failure: Error {
         case modelNotLoaded
         case invalidStarterModel
+        case decodeLimitReached
     }
 
     private struct ModelLoadFailure: LocalizedError {
@@ -132,6 +135,7 @@ actor Transcriber {
     }
 
     private static func makeModel(_ config: WhisperKitConfig) async throws -> DictationModel {
+        config.segmentSeeker = BudgetTrackingSegmentSeeker()
         let model = DictationModel(pipeline: try await WhisperKit(config))
         try await model.warmUp()
         return model
@@ -246,7 +250,9 @@ actor DictationModel {
     func transcribe(audioURL: URL) async throws -> String? {
         let samples = try AudioProcessor.loadAudioAsFloatArray(fromPath: audioURL.path)
         guard let range = DictationAudio.decodingRange(in: samples) else { return nil }
-        let results = try await decode(Array(samples[range]), with: pipeline)
+        let results = try await Self.decodeBackup(Array(samples[range])) { samples in
+            try await self.decode(samples, with: self.pipeline, fullBudget: true)
+        }
         return DictationAudio.transcript(from: results.map(\.text))
     }
 
@@ -313,28 +319,94 @@ actor DictationModel {
     }
 
     private func decode(
-        _ samples: [Float], with pipeline: WhisperKit, wordTimestamps: Bool = false, prefixTokens: [Int] = []
+        _ samples: [Float], with pipeline: WhisperKit, wordTimestamps: Bool = false, prefixTokens: [Int] = [],
+        fullBudget: Bool = false
     ) async throws -> [TranscriptionResult] {
         let windowSamples = pipeline.featureExtractor.windowSamples ?? Constants.defaultWindowSamples
         let fitsOneWindow = samples.count <= windowSamples
-        let prefix = fitsOneWindow && !prefixTokens.isEmpty ? prefixTokens : nil
-        return try await pipeline.transcribe(
-            audioArray: samples,
-            decodeOptions: DecodingOptions(
-                temperatureFallbackCount: 1,
-                sampleLength: Self.decodeTokenLimit(sampleCount: samples.count, prefixCount: prefix?.count ?? 0),
-                skipSpecialTokens: true,
-                wordTimestamps: wordTimestamps,
-                windowClipTime: 0,
-                // WhisperKit reuses the forced prefix for each decoder window.
-                prefixTokens: prefix
-            )
+        // WhisperKit reuses the forced prefix for each decoder window.
+        let prefix = fitsOneWindow && !prefixTokens.isEmpty ? Array(prefixTokens.suffix(Constants.maxTokenContext / 2)) : nil
+        let limit = fullBudget ? Constants.maxTokenContext - 1 : Self.decodeTokenLimit(
+            sampleCount: min(samples.count, windowSamples), prefixCount: prefix?.count ?? 0
         )
+        let budget = DecodeBudget()
+        return try await DecodeBudget.$current.withValue(budget) {
+            let results = try await pipeline.transcribe(
+                audioArray: samples,
+                decodeOptions: DecodingOptions(
+                    temperatureFallbackCount: 1,
+                    sampleLength: limit,
+                    skipSpecialTokens: true,
+                    wordTimestamps: wordTimestamps,
+                    windowClipTime: 0,
+                    prefixTokens: prefix
+                )
+            )
+            try budget.check()
+            return results
+        }
     }
 
     static func decodeTokenLimit(sampleCount: Int, prefixCount: Int) -> Int {
         let seconds = Double(sampleCount) / Double(DictationAudio.sampleRate)
-        let tokens = min(192, max(32, Int((seconds * 8).rounded(.up)) + 16))
+        let tokens = max(64, Int((seconds * 12).rounded(.up)) + 32)
         return min(Constants.maxTokenContext - 1, tokens + prefixCount)
+    }
+
+    static func decodeBackup<Result>(
+        _ samples: [Float], decode: ([Float]) async throws -> [Result]
+    ) async throws -> [Result] {
+        do {
+            return try await decode(samples)
+        } catch Transcriber.Failure.decodeLimitReached {
+            try Task.checkCancellation()
+            guard samples.count > DictationAudio.sampleRate else { throw Transcriber.Failure.decodeLimitReached }
+            let middle = samples.count / 2
+            let head = try await decodeBackup(Array(samples[..<middle]), decode: decode)
+            let tail = try await decodeBackup(Array(samples[middle...]), decode: decode)
+            return head + tail
+        }
+    }
+}
+
+final class DecodeBudget: Sendable {
+    @TaskLocal static var current: DecodeBudget?
+    private let reached = OSAllocatedUnfairLock(initialState: false)
+
+    func observe(tokenCount: Int, limit: Int) {
+        // WhisperKit synthesizes an end token and can stop one iteration early at its context limit.
+        if tokenCount > limit { reached.withLock { $0 = true } }
+    }
+
+    func check() throws {
+        if reached.withLock({ $0 }) { throw Transcriber.Failure.decodeLimitReached }
+    }
+}
+
+private struct BudgetTrackingSegmentSeeker: SegmentSeeking {
+    private let seeker = SegmentSeeker()
+
+    func findSeekPointAndSegments(
+        decodingResult: DecodingResult, options: DecodingOptions, allSegmentsCount: Int, currentSeek seek: Int,
+        segmentSize: Int, sampleRate: Int, timeToken: Int, specialToken: Int, tokenizer: WhisperTokenizer
+    ) -> (Int, [TranscriptionSegment]?) {
+        DecodeBudget.current?.observe(tokenCount: decodingResult.tokens.count, limit: options.sampleLength)
+        return seeker.findSeekPointAndSegments(
+            decodingResult: decodingResult, options: options, allSegmentsCount: allSegmentsCount, currentSeek: seek,
+            segmentSize: segmentSize, sampleRate: sampleRate, timeToken: timeToken, specialToken: specialToken,
+            tokenizer: tokenizer
+        )
+    }
+
+    func addWordTimestamps(
+        segments: [TranscriptionSegment], alignmentWeights: MLMultiArray, tokenizer: WhisperTokenizer, seek: Int,
+        segmentSize: Int, prependPunctuations: String, appendPunctuations: String, lastSpeechTimestamp: Float,
+        options: DecodingOptions, timings: TranscriptionTimings
+    ) throws -> [TranscriptionSegment]? {
+        try seeker.addWordTimestamps(
+            segments: segments, alignmentWeights: alignmentWeights, tokenizer: tokenizer, seek: seek,
+            segmentSize: segmentSize, prependPunctuations: prependPunctuations, appendPunctuations: appendPunctuations,
+            lastSpeechTimestamp: lastSpeechTimestamp, options: options, timings: timings
+        )
     }
 }

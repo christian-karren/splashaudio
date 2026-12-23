@@ -5,10 +5,31 @@ import WhisperKit
 final class StreamingDictationTests: XCTestCase {
     func testDecodeBudgetScalesWithAudioAndRetainsRoomForTheStreamingPrefix() {
         let rate = DictationAudio.sampleRate
-        XCTAssertEqual(DictationModel.decodeTokenLimit(sampleCount: rate, prefixCount: 0), 32)
-        XCTAssertEqual(DictationModel.decodeTokenLimit(sampleCount: 4 * rate, prefixCount: 12), 60)
-        XCTAssertEqual(DictationModel.decodeTokenLimit(sampleCount: 60 * rate, prefixCount: 0), 192)
+        XCTAssertEqual(DictationModel.decodeTokenLimit(sampleCount: rate, prefixCount: 0), 64)
+        XCTAssertEqual(DictationModel.decodeTokenLimit(sampleCount: 4 * rate, prefixCount: 12), 92)
+        XCTAssertEqual(DictationModel.decodeTokenLimit(sampleCount: 60 * rate, prefixCount: 0), Constants.maxTokenContext - 1)
         XCTAssertLessThan(DictationModel.decodeTokenLimit(sampleCount: rate, prefixCount: 500), 500)
+    }
+
+    func testAnyWindowReachingTheDecodeLimitRejectsThePartialResult() throws {
+        let budget = DecodeBudget()
+        budget.observe(tokenCount: 64, limit: 64)
+        XCTAssertNoThrow(try budget.check())
+        budget.observe(tokenCount: 65, limit: 64)
+        budget.observe(tokenCount: 10, limit: 64)
+        XCTAssertThrowsError(try budget.check()) { error in
+            guard case Transcriber.Failure.decodeLimitReached = error else { return XCTFail("\(error)") }
+        }
+    }
+
+    func testBackupRetriesCappedAudioInSmallerPiecesInOrder() async throws {
+        let head = [Float](repeating: 1, count: DictationAudio.sampleRate)
+        let tail = [Float](repeating: 2, count: DictationAudio.sampleRate)
+        let decoded = try await DictationModel.decodeBackup(head + tail) { samples in
+            if samples.count > head.count { throw Transcriber.Failure.decodeLimitReached }
+            return [samples[0]]
+        }
+        XCTAssertEqual(decoded, [1, 2])
     }
 
     func testStablePrefixIsCommittedAndTailCanBeRevised() {
