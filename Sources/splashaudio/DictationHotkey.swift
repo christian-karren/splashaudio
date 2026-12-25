@@ -42,12 +42,9 @@ struct DictationHotkey {
         return .stop
     }
 
-    mutating func recoverMissingRelease(at time: Double, shortcutIsDown: Bool) -> Action? {
-        guard let downSince, !shortcutIsDown, time - downSince >= 0.3 else { return nil }
+    mutating func recoverIdleMissingRelease(at time: Double, shortcutIsDown: Bool) {
+        guard case .idle = mode, let downSince, !shortcutIsDown, time - downSince >= 0.3 else { return }
         self.downSince = nil
-        guard case .held = mode else { return nil }
-        mode = .idle
-        return .stop
     }
 
     mutating func startedWithButton() {

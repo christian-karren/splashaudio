@@ -13,23 +13,31 @@ final class DictationHotkeyTests: XCTestCase {
         XCTAssertEqual(hotkey.release(at: 1.2), .stop)
     }
 
-    func testWatchdogStopsAnUnreleasedHoldButNotHandsFreeOrAPhysicalHold() {
+    func testFalseKeyStateCannotEndAHoldBeforeItsRelease() {
         var hotkey = DictationHotkey()
         XCTAssertEqual(hotkey.press(at: 0, canStart: true), .start)
-        XCTAssertNil(hotkey.recoverMissingRelease(at: 0.2, shortcutIsDown: false))
-        XCTAssertNil(hotkey.recoverMissingRelease(at: 1, shortcutIsDown: true))
-        XCTAssertEqual(hotkey.recoverMissingRelease(at: 2, shortcutIsDown: false), .stop)
+        for tick in 1...5 {
+            hotkey.recoverIdleMissingRelease(at: Double(tick), shortcutIsDown: false)
+        }
+        XCTAssertEqual(hotkey.release(at: 6), .stop)
+    }
+
+    func testWatchdogDoesNotAlterHandsFreeState() {
+        var hotkey = DictationHotkey()
         XCTAssertEqual(hotkey.press(at: 3, canStart: true), .start)
         XCTAssertNil(hotkey.release(at: 2.9))
         XCTAssertNil(hotkey.release(at: 3.1))
-        XCTAssertNil(hotkey.recoverMissingRelease(at: 4, shortcutIsDown: false))
+        hotkey.recoverIdleMissingRelease(at: 4, shortcutIsDown: false)
         XCTAssertEqual(hotkey.press(at: 5, canStart: false), .stop)
     }
 
     func testWatchdogClearsMissingReleaseFromBusyPressWithoutStoppingAnything() {
         var hotkey = DictationHotkey()
         XCTAssertEqual(hotkey.press(at: 0, canStart: false), .unavailable)
-        XCTAssertNil(hotkey.recoverMissingRelease(at: 1, shortcutIsDown: false))
+        hotkey.recoverIdleMissingRelease(at: 0.2, shortcutIsDown: false)
+        hotkey.recoverIdleMissingRelease(at: 0.5, shortcutIsDown: true)
+        XCTAssertNil(hotkey.press(at: 0.6, canStart: true))
+        hotkey.recoverIdleMissingRelease(at: 1, shortcutIsDown: false)
         XCTAssertEqual(hotkey.press(at: 1.1, canStart: true), .start)
         XCTAssertEqual(hotkey.release(at: 1.5), .stop)
     }
