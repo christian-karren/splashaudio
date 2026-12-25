@@ -88,9 +88,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         permissionTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
             DispatchQueue.main.async { [weak self] in
                 guard let self else { return }
-                self.hotkey.checkForMissingRelease { time, isDown in
-                    if self.dictationHotkey.recoverMissingRelease(at: time, shortcutIsDown: isDown) == .stop {
-                        self.finishRecording()
+                if self.state != .recording {
+                    self.hotkey.checkForMissingRelease { time, isDown in
+                        self.dictationHotkey.recoverIdleMissingRelease(at: time, shortcutIsDown: isDown)
                     }
                 }
                 self.refreshPermissions()
