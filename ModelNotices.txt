@@ -1,8 +1,11 @@
-The bundled tiny.en Core ML model is from Argmax’s whisperkit-coreml
-repository (MIT); see WhisperKit-LICENSE.txt.
-https://huggingface.co/argmaxinc/whisperkit-coreml
+Splash Audio downloads these Core ML models on first launch.
 
-The bundled tokenizer is from OpenAI’s whisper-tiny.en model repository
-(Apache License 2.0); see Apache-2.0.txt.
-https://huggingface.co/openai/whisper-tiny.en
-https://www.apache.org/licenses/LICENSE-2.0
+Parakeet TDT 0.6B v2 by NVIDIA, converted to Core ML by FluidInference.
+License: CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/)
+https://huggingface.co/nvidia/parakeet-tdt-0.6b-v2
+https://huggingface.co/FluidInference/parakeet-tdt-0.6b-v2-coreml
+
+Silero VAD by the Silero team, converted to Core ML by FluidInference.
+License: MIT
+https://github.com/snakers4/silero-vad
+https://huggingface.co/FluidInference/silero-vad-coreml

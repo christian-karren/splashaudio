@@ -53,10 +53,24 @@ enum AppState: Equatable {
         }
     }
 
+    /// Recording is allowed while the model loads; the audio waits for it.
+    var acceptsDictation: Bool {
+        if case .loading = self { return true }
+        return canStartRecording
+    }
+
+    /// The state to show, given the dictation state and how far the model has got.
+    func presented(whileModelIs modelState: AppState?) -> AppState {
+        self == .recording ? self : modelState ?? self
+    }
+
     func dictationStart(
+        modelState: AppState? = nil,
         setupIsKey: Bool, microphoneGranted: Bool, accessibilityGranted: Bool, externalTarget: pid_t?
     ) -> DictationStart {
-        guard canStartRecording else { return .blocked(title) }
+        let shown = presented(whileModelIs: modelState)
+        let busy = self == .recording || self == .transcribing
+        guard !busy, shown.acceptsDictation else { return .blocked(busy ? title : shown.title) }
         guard microphoneGranted else {
             return .blocked("Allow Microphone access in Splash Audio Setup to record.")
         }
