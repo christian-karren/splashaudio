@@ -33,11 +33,11 @@ enum AppState: Equatable {
         case .modelFailed: return "Model setup failed — see Error Details and retry"
         case .needsAccessibility: return "Needs Accessibility permission"
         case .needsMicrophone: return "Needs Microphone permission"
-        case .hotkeyUnavailable: return "⌘⇧; is in use — free it in the other app, then click Try Again in Setup."
-        case .idle: return "Ready — ⌘⇧; to dictate"
-        case .recording: return "Recording — release or tap ⌘⇧; to stop"
+        case .hotkeyUnavailable: return "\(Shortcut.current.label) is in use — free it in the other app, then click Try Again in Setup."
+        case .idle: return "Ready — \(Shortcut.current.label) to dictate"
+        case .recording: return "Recording — release or tap \(Shortcut.current.label) to stop, Esc to cancel"
         case .transcribing: return "Transcribing…"
-        case .noSpeech: return "No speech detected — ⌘⇧; to try again"
+        case .noSpeech: return "No speech detected — \(Shortcut.current.label) to try again"
         }
     }
 
@@ -111,12 +111,18 @@ enum MenuBarAppearance {
     case ready, warning, loading, recording, transcribing
 }
 
-final class StatusBarController {
+final class StatusBarController: NSObject, NSMenuDelegate {
     var onQuit: (() -> Void)?
     var onShowSetup: (() -> Void)?
     var onOpenAccessibilitySettings: (() -> Void)?
     var onOpenMicrophoneSettings: (() -> Void)?
     var onRetryModel: (() -> Void)?
+    var onCopyLastDictation: ((String) -> Void)?
+    var onChangeShortcut: (() -> Void)?
+    var onToggleLaunchAtLogin: (() -> Void)?
+    var lastDictation: String? {
+        didSet { copyLastMenuItem.isHidden = lastDictation == nil }
+    }
 
     let item: NSStatusItem
     private let menu = NSMenu()
@@ -147,7 +153,19 @@ final class StatusBarController {
         keyEquivalent: ""
     )
 
-    init() {
+    private let copyLastMenuItem = NSMenuItem(
+        title: "Copy Last Dictation", action: #selector(handleCopyLast), keyEquivalent: ""
+    )
+    private let hotkeyMenuItem = NSMenuItem(title: "", action: nil, keyEquivalent: "")
+    private let changeShortcutMenuItem = NSMenuItem(
+        title: "Change Shortcut…", action: #selector(handleChangeShortcut), keyEquivalent: ""
+    )
+    private let chooseMicrophoneMenuItem = NSMenuItem(title: "Microphone", action: nil, keyEquivalent: "")
+    private let launchAtLoginMenuItem = NSMenuItem(
+        title: "Launch at Login", action: #selector(handleLaunchAtLogin), keyEquivalent: ""
+    )
+
+    override init() {
         item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         if let button = item.button {
             warningBadge.isHidden = true
@@ -160,6 +178,7 @@ final class StatusBarController {
                 warningBadge.heightAnchor.constraint(equalToConstant: 7),
             ])
         }
+        super.init()
         configureMenu()
         setState(.loading("Starting…"))
     }
@@ -168,6 +187,7 @@ final class StatusBarController {
         DispatchQueue.main.async { [self] in
             guard let button = item.button else { return }
             let appearance = state.menuBarAppearance
+            hotkeyMenuItem.title = "Hotkey: \(Shortcut.current.label)"
             button.contentTintColor = appearance == .recording ? .systemRed : nil
             warningBadge.isHidden = appearance != .warning
             finishSetupMenuItem.isHidden = appearance != .warning
@@ -242,9 +262,21 @@ final class StatusBarController {
             menu.addItem(actionItem)
         }
 
-        let hotkeyHint = NSMenuItem(title: "Hotkey: ⌘⇧;", action: nil, keyEquivalent: "")
-        hotkeyHint.isEnabled = false
-        menu.addItem(hotkeyHint)
+        copyLastMenuItem.target = self
+        copyLastMenuItem.isHidden = true
+        menu.addItem(copyLastMenuItem)
+
+        hotkeyMenuItem.title = "Hotkey: \(Shortcut.current.label)"
+        hotkeyMenuItem.isEnabled = false
+        menu.addItem(hotkeyMenuItem)
+        changeShortcutMenuItem.target = self
+        menu.addItem(changeShortcutMenuItem)
+
+        chooseMicrophoneMenuItem.submenu = NSMenu()
+        menu.addItem(chooseMicrophoneMenuItem)
+        launchAtLoginMenuItem.target = self
+        menu.addItem(launchAtLoginMenuItem)
+        menu.delegate = self
 
         menu.addItem(.separator())
 
@@ -255,6 +287,46 @@ final class StatusBarController {
         menu.addItem(quit)
 
         item.menu = menu
+    }
+
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        updateMicrophoneMenu(available: Microphones.available(), selected: Microphones.selected())
+        let status = LoginItem.status
+        launchAtLoginMenuItem.state = status == .enabled ? .on : status == .requiresApproval ? .mixed : .off
+    }
+
+    func updateMicrophoneMenu(available: [Microphone], selected: Microphone?) {
+        guard let submenu = chooseMicrophoneMenuItem.submenu else { return }
+        submenu.removeAllItems()
+        var choices: [Microphone?] = [nil] + available
+        if let selected, !available.contains(where: { $0.uid == selected.uid }) {
+            choices.append(selected)
+        }
+        for choice in choices {
+            var title = choice?.name ?? "System Default"
+            if let choice, !available.contains(where: { $0.uid == choice.uid }) { title += " (not connected)" }
+            let menuItem = NSMenuItem(title: title, action: #selector(handleChooseMicrophone), keyEquivalent: "")
+            menuItem.target = self
+            menuItem.representedObject = choice
+            menuItem.state = choice?.uid == selected?.uid ? .on : .off
+            submenu.addItem(menuItem)
+        }
+    }
+
+    @objc private func handleChooseMicrophone(_ sender: NSMenuItem) {
+        Microphones.select(sender.representedObject as? Microphone)
+    }
+
+    @objc private func handleCopyLast() {
+        if let lastDictation { onCopyLastDictation?(lastDictation) }
+    }
+
+    @objc private func handleChangeShortcut() {
+        onChangeShortcut?()
+    }
+
+    @objc private func handleLaunchAtLogin() {
+        onToggleLaunchAtLogin?()
     }
 
     private func symbol(_ name: String) -> NSImage? {
