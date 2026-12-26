@@ -60,7 +60,7 @@ In Setup, hold **⌘⇧;** or click **Start Recording** to try dictation. Your t
 - If no speech is detected, nothing is pasted. The menu distinguishes no speech from a failed transcription.
 - Works in any app — including terminal apps like Terminal and iTerm.
 - A space follows each pasted dictation, so the next one doesn't run into it.
-- If the paste can't be sent, your words stay on the clipboard. If they were pasted somewhere unexpected or nowhere, choose **Copy Last Dictation** from the menu. It's kept only until you quit.
+- If the paste can't be sent, or no text field is focused (detected in Chrome, Safari and Finder), your words stay on the clipboard. Not every app reports its focus, so if they were pasted somewhere unexpected or nowhere, choose **Copy Last Dictation** from the menu. It's kept only until you quit.
 
 From the menu bar you can also:
 

@@ -49,6 +49,40 @@ final class PasterTests: XCTestCase {
     }
 
     @MainActor
+    func testPasteWithNoTextFieldIsSentButKeepsTheDictationOnTheClipboard() async {
+        let clipboard = NSPasteboard.withUniqueName()
+        clipboard.setString("original", forType: .string)
+        var sent: [String] = []
+        var dispatchReported = false
+        let paster = Paster(pasteboard: clipboard, canPaste: { _ in true }, lacksTextField: { _ in true }) { _ in
+            sent.append(clipboard.string(forType: .string) ?? "")
+            return true
+        }
+
+        let delivered = await paster.deliver("dictation", to: 42) { dispatchReported = true }
+
+        XCTAssertFalse(delivered)
+        XCTAssertFalse(dispatchReported)
+        XCTAssertEqual(sent, ["dictation "])
+        XCTAssertEqual(clipboard.string(forType: .string), "dictation")
+    }
+
+    @MainActor
+    func testQuittingAfterAPasteWithNoTextFieldKeepsTheDictation() async {
+        let clipboard = NSPasteboard.withUniqueName()
+        clipboard.setString("original", forType: .string)
+        var paster: Paster!
+        paster = Paster(pasteboard: clipboard, canPaste: { _ in true }, lacksTextField: { _ in true }) { _ in
+            Task { paster.prepareToQuit() }
+            return true
+        }
+
+        _ = await paster.deliver("dictation", to: 42)
+
+        XCTAssertEqual(clipboard.string(forType: .string), "dictation ")
+    }
+
+    @MainActor
     func testRestoresClipboardAfterDispatchingPaste() async {
         let clipboard = NSPasteboard.withUniqueName()
         XCTAssertTrue(clipboard.setString("original", forType: .string))
