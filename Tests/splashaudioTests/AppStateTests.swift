@@ -12,7 +12,7 @@ final class AppStateTests: XCTestCase {
         XCTAssertTrue(loading.microphoneGranted)
         XCTAssertFalse(loading.accessibilityGranted)
         XCTAssertEqual(loading.model, .loading("Downloading model — 42%"))
-        XCTAssertFalse(loading.canTryDictation)
+        XCTAssertTrue(loading.canTryDictation)
 
         let modelReady = OnboardingProgress(
             state: .idle, microphoneStatus: .authorized, accessibilityGranted: false,
@@ -64,7 +64,7 @@ final class AppStateTests: XCTestCase {
         XCTAssertEqual(AppState.idle.dictationStart(
             setupIsKey: true, microphoneGranted: false, accessibilityGranted: true, externalTarget: 42
         ), .blocked("Allow Microphone access in Splash Audio Setup to record."))
-        for state in [AppState.loading("Loading"), .modelFailed("Offline"), .recording, .transcribing] {
+        for state in [AppState.modelFailed("Offline"), .recording, .transcribing] {
             XCTAssertEqual(state.dictationStart(
                 setupIsKey: true, microphoneGranted: true, accessibilityGranted: true, externalTarget: 42
             ), .blocked(state.title))
@@ -167,6 +167,40 @@ final class AppStateTests: XCTestCase {
             XCTAssertEqual(state, expected)
             XCTAssertEqual(state.canStartRecording, expected == .idle)
         }
+    }
+
+    func testRecordingIsAllowedWhileTheModelLoads() {
+        let loading = AppState.loading("Downloading model — 42%")
+        func start(_ state: AppState, model: AppState?, microphone: Bool = true) -> DictationStart {
+            state.dictationStart(
+                modelState: model, setupIsKey: false, microphoneGranted: microphone,
+                accessibilityGranted: true, externalTarget: 42
+            )
+        }
+        XCTAssertEqual(start(.idle, model: loading), .available(.external(42)))
+        XCTAssertEqual(start(.error("Paste failed"), model: loading), .available(.external(42)))
+        XCTAssertFalse(start(.idle, model: loading, microphone: false).canStart)
+        XCTAssertEqual(start(.idle, model: .modelFailed("Offline")), .blocked(AppState.modelFailed("Offline").title))
+        XCTAssertEqual(start(.transcribing, model: loading), .blocked(AppState.transcribing.title))
+        XCTAssertEqual(start(.recording, model: loading), .blocked(AppState.recording.title))
+    }
+
+    func testPendingRecordingShowsModelProgressAndFailure() {
+        let loading = AppState.loading("Loading model…")
+        let failed = AppState.modelFailed("Offline")
+        XCTAssertEqual(AppState.recording.presented(whileModelIs: loading), .recording)
+        XCTAssertEqual(AppState.transcribing.presented(whileModelIs: loading), loading)
+        XCTAssertEqual(AppState.transcribing.presented(whileModelIs: failed), failed)
+        XCTAssertEqual(AppState.transcribing.presented(whileModelIs: nil), .transcribing)
+
+        var progress = OnboardingProgress(
+            state: .transcribing, modelState: failed, microphoneStatus: .authorized,
+            accessibilityGranted: true, hotkeyRegistered: true, hasTriedDictation: false
+        )
+        XCTAssertEqual(progress.model, .failed("Offline"))
+        XCTAssertFalse(progress.canTryDictation)
+        progress.modelState = loading
+        XCTAssertFalse(progress.canTryDictation)
     }
 
     func testSetupWarningsDoNotHideModelProgressOrFailure() {

@@ -1,5 +1,6 @@
 import AppKit
 import AVFoundation
+import FluidAudio
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
@@ -9,10 +10,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var recorder: AudioRecorder!
     private var transcriber: Transcriber!
     private var paster: Paster!
-    private var streamingTask: Task<String?, Error>?
+    private var recordedAudio: StreamingBuffer?
     private var dictationHotkey = DictationHotkey()
     private var recordingDestination: DictationDestination?
-    private var recordingModel: Task<DictationModel, Error>?
     private var finishingRecording: Task<Void, Never>?
     private var clipboardRestoreID: UUID?
     private var practiceTranscript: String?
@@ -28,8 +28,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var hasTriedDictation = UserDefaults.standard.bool(forKey: "HasPracticedDictation")
     private var permissionTimer: Timer?
     private var setupWindow: SetupWindowController?
-    private var state: AppState = .loading("Preparing model…")
-    private var modelUpgradeDetail: String?
+    private var state: AppState = .idle
+    /// Loading or failure of the speech model; nil once it is ready.
+    private var modelState: AppState? = .loading("Preparing model…")
+    private var appState: AppState { state.presented(whileModelIs: modelState) }
     private let installation = AppInstallation(
         source: Bundle.main.bundleURL,
         applicationsDirectory: URL(fileURLWithPath: "/Applications", isDirectory: true)
@@ -54,6 +56,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             guard let self else { return }
             self.refreshPermissions()
             let start = (self.clipboardRestoreID == nil ? self.state : .idle).dictationStart(
+                modelState: self.modelState,
                 setupIsKey: self.setupWindow?.window?.isKeyWindow == true,
                 microphoneGranted: self.microphoneGranted,
                 accessibilityGranted: self.accessibilityGranted,
@@ -225,26 +228,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func retryModel() {
-        guard state.modelFailureDetail != nil else { return }
+        guard modelState?.modelFailureDetail != nil else { return }
         loadModel()
     }
 
     private func loadModel() {
-        setState(.loading("Checking model files…"))
+        setModelState(.loading("Checking model files…"))
         Task { [weak self] in
             guard let self else { return }
-            var usingStarter = false
-            if let starter = Bundle.main.url(forResource: "StarterModel", withExtension: nil) {
-                do {
-                    try await self.transcriber.loadStarterModel(from: starter)
-                    usingStarter = true
-                    self.modelUpgradeDetail = "The built-in English model is ready. Checking for the higher-accuracy model…"
-                    self.setState(.idle)
-                    NSLog("splashaudio: built-in speech model ready")
-                } catch {
-                    NSLog("splashaudio: built-in speech model could not load: \(error)")
-                }
-            }
             let (updates, continuation) = AsyncStream<Transcriber.ModelProgress>.makeStream(bufferingPolicy: .bufferingNewest(1))
             let load = Task {
                 defer { continuation.finish() }
@@ -253,35 +244,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 }
             }
             for await progress in updates {
-                if usingStarter {
-                    let detail = "The built-in English model is ready. \(progress.upgradeTitle)"
-                    if self.modelUpgradeDetail != detail {
-                        self.modelUpgradeDetail = detail
-                        self.refreshState()
-                    }
-                } else {
-                    let next = AppState.loading(progress.title)
-                    if self.state != next { self.setState(next) }
-                }
+                let next = AppState.loading(progress.title)
+                if self.modelState != next { self.setModelState(next) }
             }
             do {
                 try await load.value
-                if usingStarter {
-                    self.modelUpgradeDetail = nil
-                    self.refreshState()
-                } else {
-                    self.setState(.idle)
-                }
+                self.setModelState(nil)
             } catch {
-                if usingStarter {
-                    self.modelUpgradeDetail = "The built-in English model is ready. The higher-accuracy model will retry on the next launch."
-                    self.refreshState()
-                } else {
-                    self.setState(.modelFailed(error.localizedDescription))
-                }
+                self.setModelState(.modelFailed(error.localizedDescription))
                 NSLog("splashaudio: model load failed: \(error)")
             }
         }
+    }
+
+    private func setModelState(_ modelState: AppState?) {
+        self.modelState = modelState
+        refreshState()
     }
 
     private func setState(_ state: AppState) {
@@ -298,11 +276,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         )
         setupWindow?.setProgress(OnboardingProgress(
             state: state,
+            modelState: modelState,
             microphoneStatus: microphoneStatus,
             accessibilityGranted: accessibilityGranted,
             hotkeyRegistered: hotkeyRegistration.isRegistered,
             hasTriedDictation: hasTriedDictation
-        ), modelUpgradeDetail: modelUpgradeDetail, practiceRecording: state == .recording && recordingDestination == .setup,
+        ), practiceRecording: state == .recording && recordingDestination == .setup,
             practiceTranscript: practiceTranscript, practiceDetail: practiceDetail)
         setupWindow?.setAccessibilityRecovery(
             canReset: showAccessibilityRecovery, isResetting: resettingAccessibility
@@ -310,7 +289,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private var presentedState: AppState {
-        state.resolvingSetup(
+        appState.resolvingSetup(
             accessibilityGranted: accessibilityGranted,
             microphoneGranted: microphoneGranted,
             hotkeyRegistered: hotkeyRegistration.isRegistered
@@ -390,7 +369,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         refreshPermissions()
         if state == .recording && recordingDestination == .setup {
             finishRecording()
-        } else if state.canStartRecording && microphoneGranted {
+        } else if state.canStartRecording && appState.acceptsDictation && microphoneGranted {
             dictationHotkey.startedWithButton()
             startRecording(to: .setup)
         }
@@ -403,13 +382,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             practiceDetail = nil
         }
         do {
-            let buffer = try recorder.start()
-            let transcriber = self.transcriber!
-            let model = Task { try await transcriber.currentModel() }
-            recordingModel = model
-            if let buffer {
-                streamingTask = Task { try await model.value.transcribeStream(buffer).text }
-            }
+            recordedAudio = try recorder.start()
             recordingDestination = destination
             setState(.recording)
         } catch {
@@ -421,28 +394,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func finishRecording() {
-        guard state == .recording, let destination = recordingDestination, let model = recordingModel else { return }
+        guard state == .recording, let destination = recordingDestination else { return }
         dictationHotkey.recordingEnded()
-        let streamingTask = self.streamingTask
-        self.streamingTask = nil
-        recordingModel = nil
+        let recordedAudio = self.recordedAudio
+        self.recordedAudio = nil
         guard let recording = recorder.stop() else {
-            streamingTask?.cancel()
             reportDictationResult(.error("Recording ended unexpectedly — try again"), destination: destination)
             return
         }
         if destination == .setup { practiceDetail = "Transcribing…" }
         setState(.transcribing)
+        let waitsForModel = modelState != nil
+        if waitsForModel {
+            statusBar.showDictationNotice("Recording saved — it will be transcribed when the speech model is ready.")
+        }
         finishingRecording = Task {
             defer {
                 if let url = recording.audioURL { try? FileManager.default.removeItem(at: url) }
             }
             do {
-                let text = try await withTaskCancellationHandler {
-                    try await finalText(from: streamingTask, backup: recording.audioURL, model: model)
-                } onCancel: {
-                    streamingTask?.cancel()
-                }
+                let model = try await transcriber.readyModel()
+                let text = try await finalText(from: recordedAudio, backup: recording.audioURL, model: model)
                 guard !Task.isCancelled else { return }
                 guard let text, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
                     reportDictationResult(.noSpeech, destination: destination)
@@ -465,6 +437,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                         if clipboardRestoreID == restoreID {
                             reportDictationResult(.idle, destination: destination)
                         }
+                    } else if waitsForModel {
+                        // The user has had time to move on, so keep the words where they can be pasted.
+                        paster.copy(text)
+                        let reason = "Couldn’t paste — your dictation is on the clipboard"
+                        reportDictationResult(.error(reason), destination: destination)
+                        statusBar.showDictationNotice(reason)
                     } else {
                         refreshPermissions()
                         reportDictationResult(.error(accessibilityGranted
@@ -493,37 +471,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func discardPractice() {
         guard state.discardsOnSetupClose(destination: recordingDestination) else { return }
-        streamingTask?.cancel()
-        streamingTask = nil
-        recordingModel?.cancel()
-        recordingModel = nil
+        recordedAudio = nil
         finishingRecording?.cancel()
         if let url = recorder.stop()?.audioURL { try? FileManager.default.removeItem(at: url) }
         practiceDetail = nil
         reportDictationResult(.idle, destination: .setup)
     }
 
-    private func finalText(
-        from stream: Task<String?, Error>?, backup: URL?, model: Task<DictationModel, Error>
-    ) async throws -> String? {
-        if let stream {
+    private func finalText(from recorded: StreamingBuffer?, backup: URL?, model: DictationModel) async throws -> String? {
+        if let recorded {
             do {
-                return try await stream.value
+                return try await model.transcribe(recorded.recordedSamples())
             } catch {
                 try Task.checkCancellation()
                 guard backup != nil else { throw error }
-                NSLog("splashaudio: streaming transcription failed, decoding backup: \(error)")
+                NSLog("splashaudio: transcription failed, decoding backup: \(error)")
             }
         }
         try Task.checkCancellation()
         guard let backup else { return nil }
-        return try await model.value.transcribe(audioURL: backup)
+        return try await model.transcribe(AudioConverter().resampleAudioFile(backup))
     }
 
     func applicationWillTerminate(_ notification: Notification) {
         permissionTimer?.invalidate()
-        streamingTask?.cancel()
-        recordingModel?.cancel()
         finishingRecording?.cancel()
         paster?.prepareToQuit()
         if let url = recorder?.stop()?.audioURL {

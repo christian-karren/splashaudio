@@ -72,6 +72,11 @@ final class Paster {
         return true
     }
 
+    func copy(_ text: String) {
+        pasteboard.clearContents()
+        pasteboard.setString(text, forType: .string)
+    }
+
     func prepareToQuit() {
         isQuitting = true
         pendingPaste?.cancel()
