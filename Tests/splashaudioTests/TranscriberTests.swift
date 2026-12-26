@@ -1,3 +1,4 @@
+import AppKit
 import FluidAudio
 import XCTest
 @testable import splashaudio
@@ -27,6 +28,17 @@ final class TranscriberTests: XCTestCase {
             _ = try await waiting.value
             XCTFail("There is no model to return")
         } catch is CancellationError {}
+    }
+
+    @MainActor
+    func testQuittingDeletesTheBackupOfAWaitingRecording() throws {
+        let backup = FileManager.default.temporaryDirectory
+            .appendingPathComponent("splashaudio-test-\(UUID().uuidString).caf")
+        try Data("audio".utf8).write(to: backup)
+        let app = AppDelegate()
+        app.pendingBackups = [backup]
+        app.applicationWillTerminate(Notification(name: NSApplication.willTerminateNotification))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: backup.path))
     }
 
     func testSpeechRecordedBeforeTheModelLoadsIsTranscribed() async throws {

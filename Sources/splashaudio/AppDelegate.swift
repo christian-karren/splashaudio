@@ -14,6 +14,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var dictationHotkey = DictationHotkey()
     private var recordingDestination: DictationDestination?
     private var finishingRecording: Task<Void, Never>?
+    /// Backups of recordings still being transcribed; quitting doesn't wait for their cleanup.
+    var pendingBackups: Set<URL> = []
     private var clipboardRestoreID: UUID?
     private var practiceTranscript: String?
     private var practiceDetail: String?
@@ -408,9 +410,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if waitsForModel {
             statusBar.showDictationNotice("Recording saved — it will be transcribed when the speech model is ready.")
         }
+        if let url = recording.audioURL { pendingBackups.insert(url) }
         finishingRecording = Task {
             defer {
-                if let url = recording.audioURL { try? FileManager.default.removeItem(at: url) }
+                if let url = recording.audioURL {
+                    try? FileManager.default.removeItem(at: url)
+                    pendingBackups.remove(url)
+                }
             }
             do {
                 let model = try await transcriber.readyModel()
@@ -496,6 +502,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationWillTerminate(_ notification: Notification) {
         permissionTimer?.invalidate()
         finishingRecording?.cancel()
+        pendingBackups.forEach { try? FileManager.default.removeItem(at: $0) }
         paster?.prepareToQuit()
         if let url = recorder?.stop()?.audioURL {
             try? FileManager.default.removeItem(at: url)
