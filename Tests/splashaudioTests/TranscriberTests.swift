@@ -20,6 +20,17 @@ final class TranscriberTests: XCTestCase {
         XCTAssertThrowsError(try buffer.recordedSamples())
     }
 
+    func testProgressCountsTheDownloadFromZeroToAHundred() {
+        func title(_ fraction: Double, files: Int = 6) -> String {
+            let phase = DownloadPhase.downloading(completedFiles: 0, totalFiles: files)
+            return Transcriber.ModelProgress(DownloadProgress(fractionCompleted: fraction, phase: phase)).title
+        }
+        XCTAssertEqual(title(0), "Downloading model — 0%")
+        XCTAssertEqual(title(0.25), "Downloading model — 50%")
+        XCTAssertEqual(title(0.5), "Downloading model — 100%")
+        XCTAssertEqual(title(0.5, files: 0), "Loading model…")
+    }
+
     func testWaitingForTheModelCanBeCancelled() async throws {
         let waiting = Task { try await Transcriber().readyModel() }
         try await Task.sleep(nanoseconds: 100_000_000)
