@@ -7,6 +7,7 @@ final class Paster {
     private let pasteboard: NSPasteboard
     private let canPaste: @MainActor (pid_t) -> Bool
     private let sendPaste: @MainActor (pid_t) -> Bool
+    private let lacksTextField: @MainActor (pid_t) -> Bool
     private var pendingPaste: Task<Bool, Never>?
     private var pendingRestore: (items: [[NSPasteboard.PasteboardType: Data]], changeCount: Int)?
     private var isQuitting = false
@@ -14,17 +15,22 @@ final class Paster {
     convenience init() {
         self.init(pasteboard: .general, canPaste: {
             AXIsProcessTrusted() && Self.externalPasteTarget == $0
+        }, lacksTextField: { target in
+            let bundleID = NSRunningApplication(processIdentifier: target)?.bundleIdentifier
+            return FocusedElement.current(in: target)?.cannotTakeText(in: bundleID) == true
         }, sendPaste: Self.sendCommandV)
     }
 
     init(
         pasteboard: NSPasteboard,
         canPaste: @escaping @MainActor (pid_t) -> Bool,
+        lacksTextField: @escaping @MainActor (pid_t) -> Bool = { _ in false },
         sendPaste: @escaping @MainActor (pid_t) -> Bool
     ) {
         self.pasteboard = pasteboard
         self.canPaste = canPaste
         self.sendPaste = sendPaste
+        self.lacksTextField = lacksTextField
     }
 
     static var externalPasteTarget: pid_t? {
@@ -64,7 +70,15 @@ final class Paster {
         defer { restorePendingClipboard() }
         try? await Task.sleep(nanoseconds: 50_000_000)
         guard !isQuitting, !Task.isCancelled, pasteboard.changeCount == pasteCount,
-              canPaste(target), sendPaste(target) else {
+              canPaste(target) else {
+            return false
+        }
+        // ⌘V is sent either way, so a wrong guess about focus only keeps the text on the clipboard.
+        let missed = lacksTextField(target)
+        guard sendPaste(target) else { return false }
+        if missed {
+            pendingRestore = nil
+            try? await Task.sleep(nanoseconds: 400_000_000)
             return false
         }
         didDispatch()

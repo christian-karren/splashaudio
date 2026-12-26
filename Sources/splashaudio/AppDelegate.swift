@@ -447,6 +447,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             recordedAudio = try recorder.start()
             recordingDestination = destination
             setState(.recording)
+            if case .external(let target) = destination { FocusedElement.prepare(target) }
             if recorder.replacedChosenMicrophone {
                 statusBar.showDictationNotice("Your chosen microphone isn’t available — using the system default.")
             }
