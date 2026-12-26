@@ -47,17 +47,26 @@ To create the drag-to-Applications disk image after building, run `./make-dmg.sh
 1. **Microphone**: Choose **Open Microphone Settings…** in the setup window or menu, then click **Allow** in the macOS prompt. If you previously declined, the same button opens System Settings, where you can enable **Splash Audio**.
 2. **Accessibility** (required for Splash Audio to paste at the cursor): Choose **Open Accessibility Settings…** in the setup window or menu and enable **Splash Audio**. If it's missing, click `+` and add `/Applications/Splash Audio.app`.
 
-If the switch is already on but Setup still shows Accessibility as missing, return to Setup and choose **Reset & Re-grant**. Setup checks automatically; it can’t read the switch itself. Reset clears only Splash Audio’s Accessibility entry. Add the copy in Applications and turn it on again. If macOS asks you to quit and reopen after a permission change, do so. If the menu says the shortcut is unavailable, free up **⌘⇧;** in the app using it. Splash Audio retries automatically, or you can click **Try Again** in Setup.
+If the switch is already on but Setup still shows Accessibility as missing, return to Setup and choose **Reset & Re-grant**. Setup checks automatically; it can’t read the switch itself. Reset clears only Splash Audio’s Accessibility entry. Add the copy in Applications and turn it on again. If macOS asks you to quit and reopen after a permission change, do so. If the menu says the shortcut is unavailable, free up the shortcut (**⌘⇧;** unless you changed it) in the app using it. Splash Audio retries automatically, or you can click **Try Again** in Setup.
 
 ## Usage
 
 In Setup, hold **⌘⇧;** or click **Start Recording** to try dictation. Your transcript appears in Setup, without using Accessibility or pasting into another app.
 
-- Hold **⌘⇧;** while speaking. The menu bar icon turns red.
+- Hold **⌘⇧;** while speaking. The menu bar icon turns red and a **Listening** label appears near the bottom of the screen.
+- Press **Esc** while recording to discard it. Nothing is pasted.
 - Release the shortcut to finish transcription and paste at your cursor. Or quickly tap it (less than 0.3 seconds) to record hands-free, then press it again to stop.
 - Wait for the menu bar to leave **Transcribing…** before starting another recording.
 - If no speech is detected, nothing is pasted. The menu distinguishes no speech from a failed transcription.
 - Works in any app — including terminal apps like Terminal and iTerm.
+- A space follows each pasted dictation, so the next one doesn't run into it.
+- If the paste can't be sent, your words stay on the clipboard. If they were pasted somewhere unexpected or nowhere, choose **Copy Last Dictation** from the menu. It's kept only until you quit.
+
+From the menu bar you can also:
+
+- **Change Shortcut…**: use ⌃ or ⌥ with a key, ⌘⇧ with a key, or a function key.
+- **Microphone**: follow the system default or pick a specific input. If the chosen one isn't available, the system default is used and you're told.
+- **Launch at Login**: off until you turn it on.
 
 On first launch Splash Audio downloads the English speech model (Parakeet TDT 0.6B v2, ~450 MB) to `~/Library/Application Support/Splash Audio/` and shows progress in Setup. You can record while it downloads or loads; the recording is kept and transcribed once the model is ready. If you have switched apps by then, the text is left on the clipboard. If the model can’t load, use **Error Details…** in Setup, then **Retry Model Setup**. Audio stays on your Mac.
 
@@ -70,7 +79,7 @@ On first launch Splash Audio downloads the English speech model (Parakeet TDT 0.
 
 ## Tweaking
 
-- **Change the hotkey**: edit the `modifiers` and `keyCode` in `Sources/splashaudio/HotkeyManager.swift`. Key codes come from `Carbon.HIToolbox` (e.g. `kVK_ANSI_D` for "D").
+- **Change the default hotkey**: edit `Shortcut.standard` in `Sources/splashaudio/Shortcut.swift`. Key codes come from `Carbon.HIToolbox` (e.g. `kVK_ANSI_D` for "D").
 
 After any change: `./build-app.sh && cp -R "Splash Audio.app" /Applications/`.
 

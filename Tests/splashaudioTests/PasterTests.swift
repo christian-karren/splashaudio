@@ -105,4 +105,53 @@ final class PasterTests: XCTestCase {
         XCTAssertEqual(checks, [42, 42])
         XCTAssertEqual(clipboard.string(forType: .string), "original")
     }
+
+    @MainActor
+    func testBackToBackDictationsAreSeparatedWhenTheFieldAddsNoSpace() async {
+        let clipboard = NSPasteboard.withUniqueName()
+        var field = ""
+        let paster = Paster(pasteboard: clipboard, canPaste: { _ in true }) { _ in
+            field += clipboard.string(forType: .string) ?? ""
+            return true
+        }
+
+        _ = await paster.deliver("First dictation.", to: 42)
+        _ = await paster.deliver("Second dictation.", to: 42)
+
+        XCTAssertEqual(field, "First dictation. Second dictation. ")
+    }
+
+    @MainActor
+    func testSeparatorIsNotAddedToEmptyOrAlreadySpacedText() {
+        XCTAssertEqual(Paster.separated(""), "")
+        XCTAssertEqual(Paster.separated("line\n"), "line\n")
+        XCTAssertEqual(Paster.separated("word "), "word ")
+    }
+
+    @MainActor
+    func testUndeliverableDictationStaysOnTheClipboard() async {
+        for allowed in [false, true] {
+            let clipboard = NSPasteboard.withUniqueName()
+            clipboard.setString("original", forType: .string)
+            let paster = Paster(pasteboard: clipboard, canPaste: { _ in allowed }, sendPaste: { _ in false })
+
+            let delivered = await paster.deliver("dictation", to: 42)
+
+            XCTAssertFalse(delivered)
+            XCTAssertEqual(clipboard.string(forType: .string), "dictation")
+        }
+    }
+
+    @MainActor
+    func testQuittingDoesNotReplaceTheClipboardWithAnUndeliveredDictation() async {
+        let clipboard = NSPasteboard.withUniqueName()
+        clipboard.setString("original", forType: .string)
+        let paster = Paster(pasteboard: clipboard, canPaste: { _ in true }, sendPaste: { _ in true })
+        paster.prepareToQuit()
+
+        let delivered = await paster.deliver("dictation", to: 42)
+
+        XCTAssertFalse(delivered)
+        XCTAssertEqual(clipboard.string(forType: .string), "original")
+    }
 }
