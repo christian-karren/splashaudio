@@ -6,14 +6,18 @@ actor Transcriber {
         case downloading(percent: Int)
         case loading
 
+        init(downloadFraction: Double) {
+            let fraction = downloadFraction.isFinite ? min(1, max(0, downloadFraction)) : 0
+            self = .downloading(percent: Int(fraction * 100))
+        }
+
         init(_ progress: DownloadProgress) {
             // FluidAudio gives the download the first half of its range, and reports zero files when cached.
             guard case .downloading(_, let files) = progress.phase, files > 0 else {
                 self = .loading
                 return
             }
-            let fraction = progress.fractionCompleted.isFinite ? min(1, max(0, progress.fractionCompleted * 2)) : 0
-            self = .downloading(percent: Int(fraction * 100))
+            self.init(downloadFraction: progress.fractionCompleted * 2)
         }
 
         var title: String {
