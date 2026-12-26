@@ -19,6 +19,26 @@ final class FocusedElementTests: XCTestCase {
         XCTAssertFalse(FocusedElement(role: "AXTextArea").cannotTakeText(in: nil))
     }
 
+    func testPreparingAsksForRoleAndFocusWithoutHoldingUpTheCaller() {
+        let release = DispatchSemaphore(value: 0)
+        let role = expectation(description: "role")
+        let focus = expectation(description: "focus")
+        focus.expectedFulfillmentCount = 2
+        FocusedElement.prepare(42) { attribute, pid in
+            XCTAssertEqual(pid, 42)
+            XCTAssertFalse(Thread.isMainThread)
+            if attribute == "AXRole" {
+                XCTAssertEqual(release.wait(timeout: .now() + 5), .success)
+                role.fulfill()
+            } else {
+                XCTAssertEqual(attribute, "AXFocusedUIElement")
+                focus.fulfill()
+            }
+        }
+        release.signal()
+        wait(for: [role, focus], timeout: 5, enforceOrder: true)
+    }
+
     func testDesignModeEditorsTakeText() {
         XCTAssertFalse(FocusedElement(role: "AXWebArea", isValueSettable: true).cannotTakeText(in: chrome))
         XCTAssertFalse(FocusedElement(role: "AXGroup", isInWebContent: true, isValueSettable: true)

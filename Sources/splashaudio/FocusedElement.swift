@@ -22,9 +22,20 @@ struct FocusedElement {
         }
     }
 
-    /// Chrome reports focus inside a page only after a client has asked for the app's role.
-    static func prepare(_ pid: pid_t) {
-        _ = value("AXRole", of: application(pid))
+    /// Chrome reports focus inside a page only after a client has asked for the app's role, and a
+    /// freshly launched Safari only after one has asked for its focus. Asked in the background
+    /// because a busy app can take the whole messaging timeout to answer.
+    static func prepare(
+        _ pid: pid_t,
+        ask: @escaping @Sendable (String, pid_t) -> Void = { _ = value($0, of: application($1)) }
+    ) {
+        DispatchQueue.global(qos: .userInitiated).async {
+            ask("AXRole", pid)
+            ask("AXFocusedUIElement", pid)
+            // A just-woken Safari is slow once more, so spend that here rather than before ⌘V.
+            Thread.sleep(forTimeInterval: 0.1)
+            ask("AXFocusedUIElement", pid)
+        }
     }
 
     static func current(in pid: pid_t) -> FocusedElement? {
