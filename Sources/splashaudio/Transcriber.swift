@@ -64,10 +64,15 @@ actor DictationModel {
     }
 
     func transcribe(_ samples: [Float]) async throws -> String? {
-        guard !samples.isEmpty, try await !voiceDetector.segmentSpeech(samples).isEmpty else { return nil }
+        guard !samples.isEmpty, try await containsSpeech(samples) else { return nil }
         let padding = [Float](repeating: 0, count: max(0, Self.minimumSamples - samples.count))
         let text = try await recognize(samples + padding)
         return text.isEmpty ? nil : text
+    }
+
+    func containsSpeech(_ samples: [Float]) async throws -> Bool {
+        // Not segmentSpeech: its minimum duration drops speech that only starts in the last partial window.
+        try await voiceDetector.process(samples).contains(where: \.isVoiceActive)
     }
 
     private func recognize(_ samples: [Float]) async throws -> String {

@@ -56,5 +56,10 @@ final class TranscriberTests: XCTestCase {
         let empty = try await model.transcribe([])
         XCTAssertNil(empty)
         _ = try await model.transcribe(Array(sentence[..<(rate / 10)]))
+
+        // jfk.wav: speech that begins less than 150 ms before the keys are released.
+        let clipped = [Float](repeating: 0, count: 8_192) + sentence[3_600..<5_999]
+        let heard = try await model.containsSpeech(clipped)
+        XCTAssertTrue(heard)
     }
 }
