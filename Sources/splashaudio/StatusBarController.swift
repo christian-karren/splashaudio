@@ -104,6 +104,7 @@ enum MenuBarAppearance {
 final class StatusBarController: NSObject, NSMenuDelegate {
     var onQuit: (() -> Void)?
     var onShowPermissions: (() -> Void)?
+    var onInstall: (() -> Void)?
     var onRetryModel: (() -> Void)?
     var onCopyLastDictation: ((String) -> Void)?
     var onChangeShortcut: (() -> Void)?
@@ -121,6 +122,9 @@ final class StatusBarController: NSObject, NSMenuDelegate {
     private let statusMenuItem = NSMenuItem(title: "Starting…", action: nil, keyEquivalent: "")
     private let permissionsMenuItem = NSMenuItem(
         title: "Permissions…", action: #selector(handleShowPermissions), keyEquivalent: ""
+    )
+    private let installMenuItem = NSMenuItem(
+        title: "Install in Applications…", action: #selector(handleInstall), keyEquivalent: ""
     )
     private let fixShortcutMenuItem = NSMenuItem(
         title: "Fix Shortcut…", action: #selector(handleChangeShortcut), keyEquivalent: ""
@@ -147,7 +151,7 @@ final class StatusBarController: NSObject, NSMenuDelegate {
         title: "Launch at Login", action: #selector(handleLaunchAtLogin), keyEquivalent: ""
     )
 
-    override init() {
+    init(showInstallInApplications: Bool = false) {
         item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         if let button = item.button {
             warningBadge.isHidden = true
@@ -161,6 +165,7 @@ final class StatusBarController: NSObject, NSMenuDelegate {
             ])
         }
         super.init()
+        installMenuItem.isHidden = !showInstallInApplications
         configureMenu()
         setState(.loading("Starting…"))
     }
@@ -260,6 +265,8 @@ final class StatusBarController: NSObject, NSMenuDelegate {
         menu.addItem(chooseMicrophoneMenuItem)
         launchAtLoginMenuItem.target = self
         menu.addItem(launchAtLoginMenuItem)
+        installMenuItem.target = self
+        menu.addItem(installMenuItem)
         menu.delegate = self
 
         menu.addItem(.separator())
@@ -357,6 +364,10 @@ final class StatusBarController: NSObject, NSMenuDelegate {
 
     @objc private func handleShowPermissions() {
         onShowPermissions?()
+    }
+
+    @objc private func handleInstall() {
+        onInstall?()
     }
 
     @objc private func handleModelDetails() {

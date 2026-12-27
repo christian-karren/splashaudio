@@ -112,6 +112,29 @@ final class AppStateTests: XCTestCase {
         XCTAssertTrue(retry.isHidden)
     }
 
+    @MainActor
+    func testMenuOffersInstallEvenWhenPermissionsAreGranted() async throws {
+        _ = NSApplication.shared
+        for shouldOfferInstall in [true, false] {
+            let statusBar = StatusBarController(showInstallInApplications: shouldOfferInstall)
+            defer { NSStatusBar.system.removeStatusItem(statusBar.item) }
+            var installRequested = false
+            statusBar.onInstall = { installRequested = true }
+            statusBar.setState(.idle, needsPermissions: false)
+            await withCheckedContinuation { continuation in DispatchQueue.main.async { continuation.resume() } }
+
+            let menu = try XCTUnwrap(statusBar.item.menu)
+            let permissions = try XCTUnwrap(menu.item(withTitle: "Permissions…"))
+            let install = try XCTUnwrap(menu.item(withTitle: "Install in Applications…"))
+            XCTAssertTrue(permissions.isHidden)
+            XCTAssertEqual(install.isHidden, !shouldOfferInstall)
+            if shouldOfferInstall {
+                menu.performActionForItem(at: menu.index(of: install))
+                XCTAssertTrue(installRequested)
+            }
+        }
+    }
+
     func testModelProgressDistinguishesDownloadFromLoading() {
         XCTAssertEqual(Transcriber.ModelProgress(downloadFraction: 0.423).title, "Downloading model — 42%")
         XCTAssertEqual(Transcriber.ModelProgress(downloadFraction: 1.01).title, "Downloading model — 100%")

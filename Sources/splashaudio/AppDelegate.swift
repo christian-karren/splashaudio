@@ -57,9 +57,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func finishLaunching() {
         guard claimPrimaryInstance() else { return }
 
-        statusBar = StatusBarController()
+        statusBar = StatusBarController(showInstallInApplications: installation.canOfferInstall)
         statusBar.onQuit = { NSApp.terminate(nil) }
         statusBar.onShowPermissions = { [weak self] in self?.showPermissions() }
+        statusBar.onInstall = { [weak self] in self?.installInApplications() }
         statusBar.onRetryModel = { [weak self] in self?.retryModel() }
         statusBar.onCopyLastDictation = { [weak self] text in self?.paster.copy(text) }
         statusBar.onChangeShortcut = { [weak self] in self?.changeShortcut() }
@@ -261,22 +262,36 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func installInApplications() {
-        guard let window = permissionsWindow?.window else { return }
+        guard installation.canOfferInstall else { return }
         let alert = NSAlert()
         alert.messageText = installation.replacesExistingApp
             ? "Replace the older copy in Applications?" : "Copy Talkbot to Applications?"
         alert.informativeText = "Talkbot will reopen from Applications. The copy you opened will not be deleted."
         alert.addButton(withTitle: installation.replacesExistingApp ? "Replace" : "Copy")
         alert.addButton(withTitle: "Cancel")
-        alert.beginSheetModal(for: window) { [weak self] response in
-            guard let self, response == .alertFirstButtonReturn else { return }
-            do {
-                try self.installation.install()
-                try self.installation.reopenWhenCurrentAppExits()
-                NSApp.terminate(nil)
-            } catch {
-                let failure = NSAlert(error: error)
+        if let window = permissionsWindow?.window, window.isVisible {
+            alert.beginSheetModal(for: window) { [weak self] response in
+                self?.completeInstall(response)
+            }
+        } else {
+            NSApp.activate()
+            completeInstall(alert.runModal())
+        }
+    }
+
+    private func completeInstall(_ response: NSApplication.ModalResponse) {
+        guard response == .alertFirstButtonReturn else { return }
+        do {
+            try installation.install()
+            try installation.reopenWhenCurrentAppExits()
+            NSApp.terminate(nil)
+        } catch {
+            let failure = NSAlert(error: error)
+            if let window = permissionsWindow?.window, window.isVisible {
                 failure.beginSheetModal(for: window)
+            } else {
+                NSApp.activate()
+                failure.runModal()
             }
         }
     }
