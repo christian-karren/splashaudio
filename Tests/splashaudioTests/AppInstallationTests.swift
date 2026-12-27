@@ -60,6 +60,78 @@ final class AppInstallationTests: XCTestCase {
         XCTAssertEqual(try readBuild(at: unrelated.destination), "1")
     }
 
+    @MainActor
+    func testInstalledTalkbotStopsThenTrashesPreviousAppOnLaunch() async throws {
+        let (installed, previous) = try makeLaunchInstallation()
+        try writeBundle(at: previous, build: "17", identifier: "com.christiankarren.splashaudio")
+        let trashed = installed.applicationsDirectory.deletingLastPathComponent().appendingPathComponent("Trashed.app")
+        var stopped = false
+        try await installed.trashPreviousAppOnLaunch(terminate: { url, identifier in
+            XCTAssertEqual(url, previous)
+            XCTAssertEqual(identifier, "com.christiankarren.splashaudio")
+            stopped = true
+            return true
+        }, trash: { url in
+            XCTAssertTrue(stopped)
+            try FileManager.default.moveItem(at: url, to: trashed)
+        })
+        XCTAssertFalse(FileManager.default.fileExists(atPath: previous.path))
+        XCTAssertEqual(try readBuild(at: trashed), "17")
+        XCTAssertEqual(try readBuild(at: installed.source), "19")
+    }
+
+    @MainActor
+    func testLaunchCleanupIgnoresMissingAndUnrelatedPreviousApps() async throws {
+        let (installed, previous) = try makeLaunchInstallation()
+        try await assertNoLaunchCleanup(installed)
+        try writeBundle(at: previous, build: "17", identifier: "test.unrelated")
+        try await assertNoLaunchCleanup(installed)
+        XCTAssertEqual(try readBuild(at: previous), "17")
+    }
+
+    @MainActor
+    func testLaunchCleanupIgnoresTalkbotOutsideApplications() async throws {
+        let (installed, previous) = try makeLaunchInstallation()
+        try writeBundle(at: previous, build: "17", identifier: "com.christiankarren.splashaudio")
+        let outside = installed.applicationsDirectory.deletingLastPathComponent()
+            .appendingPathComponent("Talkbot.app", isDirectory: true)
+        try writeBundle(at: outside, build: "19", identifier: "com.christiankarren.splashaudio")
+        try await assertNoLaunchCleanup(AppInstallation(source: outside, applicationsDirectory: installed.applicationsDirectory))
+        XCTAssertEqual(try readBuild(at: previous), "17")
+    }
+
+    @MainActor
+    func testLaunchCleanupLeavesPreviousAppIfItDoesNotStop() async throws {
+        let (installed, previous) = try makeLaunchInstallation()
+        try writeBundle(at: previous, build: "17", identifier: "com.christiankarren.splashaudio")
+        do {
+            try await installed.trashPreviousAppOnLaunch(terminate: { _, _ in false }, trash: { _ in
+                XCTFail("The previous app is still running")
+            })
+            XCTFail("Expected shutdown failure")
+        } catch {
+            XCTAssertEqual(error.localizedDescription, "The previous version is still running.")
+        }
+        XCTAssertEqual(try readBuild(at: previous), "17")
+    }
+
+    @MainActor
+    private func assertNoLaunchCleanup(_ installation: AppInstallation) async throws {
+        try await installation.trashPreviousAppOnLaunch(terminate: { _, _ in
+            XCTFail("Should not terminate anything")
+            return true
+        }, trash: { _ in
+            XCTFail("Should not trash anything")
+        })
+    }
+
+    private func makeLaunchInstallation() throws -> (AppInstallation, URL) {
+        let setup = try makeInstallation()
+        try writeBundle(at: setup.destination, build: "19", identifier: "com.christiankarren.splashaudio")
+        let installed = AppInstallation(source: setup.destination, applicationsDirectory: setup.applicationsDirectory)
+        return (installed, installed.applicationsDirectory.appendingPathComponent("Splash Audio.app", isDirectory: true))
+    }
+
     private func makeInstallation() throws -> AppInstallation {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         addTeardownBlock { try FileManager.default.removeItem(at: root) }

@@ -42,6 +42,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     )
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        let launchedAtLogin = LoginItem.launchedApp(with: NSAppleEventManager.shared().currentAppleEvent)
+        Task {
+            do {
+                try await installation.trashPreviousAppOnLaunch(terminate: Self.terminatePreviousApp)
+            } catch {
+                NSLog("splashaudio: couldn't move the previous app to Trash: \(error)")
+            }
+            finishLaunching(launchedAtLogin: launchedAtLogin)
+        }
+    }
+
+    private func finishLaunching(launchedAtLogin: Bool) {
         guard claimPrimaryInstance() else { return }
 
         statusBar = StatusBarController()
@@ -95,7 +107,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         refreshPermissions()
         loadModel()
-        let launchedAtLogin = LoginItem.launchedApp(with: NSAppleEventManager.shared().currentAppleEvent)
         if launchedAtLogin && accessibilityGranted && microphoneGranted {
             NSApp.setActivationPolicy(.accessory)
         } else {
@@ -115,6 +126,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 }
             }
         }
+    }
+
+    private static func terminatePreviousApp(at url: URL, identifier: String) async -> Bool {
+        let path = url.resolvingSymlinksInPath().path
+        let running = NSRunningApplication.runningApplications(withBundleIdentifier: identifier).filter {
+            !$0.isTerminated && $0.bundleURL?.resolvingSymlinksInPath().path == path
+        }
+        for app in running {
+            app.terminate()
+        }
+
+        let deadline = ContinuousClock.now + .seconds(5)
+        while running.contains(where: { !$0.isTerminated }) {
+            guard ContinuousClock.now < deadline else { return false }
+            do { try await Task.sleep(for: .milliseconds(100)) }
+            catch { return false }
+        }
+        return true
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
