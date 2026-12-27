@@ -72,14 +72,14 @@ enum AppState: Equatable {
         let busy = self == .recording || self == .transcribing
         guard !busy, shown.acceptsDictation else { return .blocked(busy ? title : shown.title) }
         guard microphoneGranted else {
-            return .blocked("Allow Microphone access in Splash Audio Setup to record.")
+            return .blocked("Allow Microphone access in Talkbot Setup to record.")
         }
         if setupIsKey { return .available(.setup) }
         guard accessibilityGranted else {
-            return .blocked("Allow Accessibility in Splash Audio Setup to dictate into other apps.")
+            return .blocked("Allow Accessibility in Talkbot Setup to dictate into other apps.")
         }
         guard let externalTarget else {
-            return .blocked("Open Splash Audio Setup to practice, or focus another app to dictate there.")
+            return .blocked("Open Talkbot Setup to practice, or focus another app to dictate there.")
         }
         return .available(.external(externalTarget))
     }
@@ -193,7 +193,7 @@ final class StatusBarController: NSObject, NSMenuDelegate {
             finishSetupMenuItem.isHidden = appearance != .warning
             finishSetupMenuItem.title = state == .hotkeyUnavailable ? "Fix Shortcut…" : "Finish Setup…"
             showSetupMenuItem.isHidden = appearance == .warning
-            button.setAccessibilityLabel("Splash Audio: \(state.title)")
+            button.setAccessibilityLabel("Talkbot: \(state.title)")
             accessibilityMenuItem.isHidden = !showAccessibilitySettings
             microphoneMenuItem.isHidden = !showMicrophoneSettings
             retryModelMenuItem.isHidden = state.modelFailureDetail == nil
@@ -282,7 +282,7 @@ final class StatusBarController: NSObject, NSMenuDelegate {
 
         showSetupMenuItem.target = self
         menu.addItem(showSetupMenuItem)
-        let quit = NSMenuItem(title: "Quit Splash Audio", action: #selector(handleQuit), keyEquivalent: "q")
+        let quit = NSMenuItem(title: "Quit Talkbot", action: #selector(handleQuit), keyEquivalent: "q")
         quit.target = self
         menu.addItem(quit)
 

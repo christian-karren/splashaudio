@@ -3,5 +3,6 @@
 Package.resolved
 splashaudio.app/
 Splash Audio.app/
+Talkbot.app/
 *.xcodeproj
 .DS_Store

@@ -1,4 +1,4 @@
-Splash Audio downloads these Core ML models on first launch.
+Talkbot downloads these Core ML models on first launch.
 
 Parakeet TDT 0.6B v2 by NVIDIA, converted to Core ML by FluidInference.
 License: CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/)

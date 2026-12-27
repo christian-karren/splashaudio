@@ -143,7 +143,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             instanceLock = try InstanceLock.acquire(identifier: identifier)
         } catch {
             let alert = NSAlert()
-            alert.messageText = "Splash Audio couldn’t start"
+            alert.messageText = "Talkbot couldn’t start"
             alert.informativeText = error.localizedDescription
             alert.runModal()
             NSApp.terminate(nil)
@@ -223,8 +223,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard let window = setupWindow?.window else { return }
         let alert = NSAlert()
         alert.messageText = installation.replacesExistingApp
-            ? "Replace the older copy in Applications?" : "Copy Splash Audio to Applications?"
-        alert.informativeText = "Splash Audio will reopen from Applications. The copy you opened will not be deleted."
+            ? "Replace the older copy in Applications?" : "Copy Talkbot to Applications?"
+        alert.informativeText = "Talkbot will reopen from Applications. The copy you opened will not be deleted."
         alert.addButton(withTitle: installation.replacesExistingApp ? "Replace" : "Copy")
         alert.addButton(withTitle: "Cancel")
         alert.beginSheetModal(for: window) { [weak self] response in
@@ -409,8 +409,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         } else if let window = setupWindow?.window {
             refreshState()
             let alert = NSAlert()
-            alert.messageText = "Couldn’t reset Splash Audio’s permission"
-            alert.informativeText = "In Accessibility settings, remove the old Splash Audio entry with −, then add the copy in Applications with + and turn it on."
+            alert.messageText = "Couldn’t reset Talkbot’s permission"
+            alert.informativeText = "In Accessibility settings, remove the old Talkbot entry with −, then add the copy in Applications with + and turn it on."
             alert.beginSheetModal(for: window)
         }
     }

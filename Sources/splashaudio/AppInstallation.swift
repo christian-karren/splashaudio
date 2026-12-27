@@ -5,7 +5,7 @@ struct AppInstallation {
     let applicationsDirectory: URL
 
     var destination: URL {
-        applicationsDirectory.appendingPathComponent("Splash Audio.app", isDirectory: true)
+        applicationsDirectory.appendingPathComponent("Talkbot.app", isDirectory: true)
     }
 
     var canOfferInstall: Bool {
@@ -19,8 +19,9 @@ struct AppInstallation {
     }
 
     private var existingApp: URL? {
+        let previous = applicationsDirectory.appendingPathComponent("Splash Audio.app", isDirectory: true)
         let legacy = applicationsDirectory.appendingPathComponent("splashaudio.app", isDirectory: true)
-        return [destination, legacy].first { FileManager.default.fileExists(atPath: $0.path) }
+        return [destination, previous, legacy].first { FileManager.default.fileExists(atPath: $0.path) }
     }
 
     func install() throws {
@@ -84,7 +85,7 @@ struct AppInstallation {
 
         var errorDescription: String? {
             switch self {
-            case .nameInUse: return "An unrelated item with the Splash Audio bundle name is already in Applications."
+            case .nameInUse: return "An unrelated item with the same bundle name is already in Applications."
             case .notAnUpgrade: return "This build or a newer build is already in Applications. Open that copy instead."
             case .backupRetained(let url): return "Installation failed. Your previous copy is backed up at \(url.path)."
             }

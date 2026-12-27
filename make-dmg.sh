@@ -2,13 +2,13 @@
 set -euo pipefail
 
 if [[ $# -ne 1 ]]; then
-    echo "Usage: $0 /path/to/SplashAudio.dmg" >&2
+    echo "Usage: $0 /path/to/Talkbot.dmg" >&2
     exit 1
 fi
 
 output="$1"
 root="$(dirname "$0")"
-app="${root}/Splash Audio.app"
+app="${root}/Talkbot.app"
 if [[ ! -d "${app}" ]]; then
     echo "Run ./build-app.sh first." >&2
     exit 1
@@ -27,11 +27,11 @@ cleanup() {
 }
 trap cleanup EXIT
 mkdir -p "${source_folder}/.background" "${mount_point}"
-ditto "${app}" "${source_folder}/Splash Audio.app"
+ditto "${app}" "${source_folder}/Talkbot.app"
 ln -s /Applications "${source_folder}/Applications"
 cp "${root}/dmg-background.tiff" "${source_folder}/.background/background.tiff"
 
-hdiutil create -volname "Splash Audio" -srcfolder "${source_folder}" -fs HFS+ -format UDRW "${working_image}"
+hdiutil create -volname "Talkbot" -srcfolder "${source_folder}" -fs HFS+ -format UDRW "${working_image}"
 hdiutil attach -nobrowse -noautoopen -mountpoint "${mount_point}" "${working_image}"
 mounted=true
 
@@ -55,7 +55,7 @@ on run argv
         set icon size of viewOptions to 192
         set text size of viewOptions to 13
         set background picture of viewOptions to file ".background:background.tiff" of targetDisk
-        set position of item "Splash Audio.app" of targetDisk to {158, 181}
+        set position of item "Talkbot.app" of targetDisk to {158, 181}
         set position of item "Applications" of targetDisk to {560, 181}
         close diskWindow
     end tell

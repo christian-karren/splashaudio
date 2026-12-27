@@ -6,7 +6,7 @@ final class AppInstallationTests: XCTestCase {
         let installation = try makeInstallation()
         XCTAssertTrue(installation.canOfferInstall)
         try installation.install()
-        XCTAssertEqual(installation.destination.lastPathComponent, "Splash Audio.app")
+        XCTAssertEqual(installation.destination.lastPathComponent, "Talkbot.app")
         XCTAssertTrue(FileManager.default.fileExists(atPath: installation.source.path))
         XCTAssertTrue(FileManager.default.fileExists(atPath: installation.destination.path))
         XCTAssertFalse(AppInstallation(source: installation.destination, applicationsDirectory: installation.applicationsDirectory).canOfferInstall)
@@ -27,6 +27,25 @@ final class AppInstallationTests: XCTestCase {
         try installation.install()
         XCTAssertFalse(FileManager.default.fileExists(atPath: legacy.path))
         XCTAssertEqual(try readBuild(at: installation.destination), "3")
+    }
+
+    func testMigratesThePreviousBundleName() throws {
+        let installation = try makeInstallation()
+        let previous = installation.applicationsDirectory.appendingPathComponent("Splash Audio.app")
+        try writeBundle(at: previous, build: "2")
+        XCTAssertTrue(installation.replacesExistingApp)
+        try installation.install()
+        XCTAssertFalse(FileManager.default.fileExists(atPath: previous.path))
+        XCTAssertEqual(try readBuild(at: installation.destination), "3")
+    }
+
+    func testDoesNotReplaceAnUnrelatedAppWithThePreviousBundleName() throws {
+        let installation = try makeInstallation()
+        let previous = installation.applicationsDirectory.appendingPathComponent("Splash Audio.app")
+        try writeBundle(at: previous, build: "2", identifier: "test.unrelated")
+        XCTAssertThrowsError(try installation.install())
+        XCTAssertEqual(try readBuild(at: previous), "2")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: installation.destination.path))
     }
 
     func testDoesNotReplaceNewerOrUnrelatedApps() throws {

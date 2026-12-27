@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# Build Splash Audio.app from the Swift package.
+# Build Talkbot.app from the Swift package.
 
 set -euo pipefail
 
 cd "$(dirname "$0")"
 
 APP_NAME="splashaudio"
-BUNDLE="Splash Audio.app"
+BUNDLE="Talkbot.app"
 BUILD_CFG="release"
 BIN_PATH=".build/universal/${APP_NAME}"
 
@@ -64,6 +64,6 @@ echo "  1. mv \"${BUNDLE}\" /Applications/"
 echo "  2. Open \"/Applications/${BUNDLE}\" and follow the setup window."
 echo "     If macOS blocks this build, check Privacy & Security for Open Anyway."
 echo "     If macOS doesn't offer Open Anyway, stop and contact the build provider."
-echo "  3. System Settings → Privacy & Security → Accessibility → add Splash Audio."
+echo "  3. System Settings → Privacy & Security → Accessibility → add Talkbot."
 echo "  4. Allow Microphone access from the setup window when prompted."
 echo "  5. Press ⌘⇧; anywhere to dictate."
