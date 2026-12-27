@@ -10,6 +10,7 @@ final class ShortcutTests: XCTestCase {
 
     func testDefaultShortcutIsUnchanged() {
         XCTAssertEqual(Shortcut.standard.label, "⌘⇧;")
+        XCTAssertEqual(Shortcut.standard.keycapLabels, ["⌘", "⇧", ";"])
         XCTAssertEqual(Shortcut.standard.flags, [.maskCommand, .maskShift])
         XCTAssertEqual(shortcut(kVK_ANSI_Semicolon, [.command, .shift], ";"), .standard)
     }
@@ -18,6 +19,7 @@ final class ShortcutTests: XCTestCase {
         XCTAssertEqual(shortcut(kVK_ANSI_D, [.control, .option], "d")?.label, "⌃⌥D")
         XCTAssertEqual(shortcut(kVK_Space, [.option], " ")?.label, "⌥Space")
         XCTAssertEqual(shortcut(kVK_F5, [], "\u{F708}")?.label, "F5")
+        XCTAssertEqual(shortcut(kVK_F5, [], "\u{F708}")?.keycapLabels, ["F5"])
     }
 
     func testRejectsKeysThatWouldSwallowTypingPastingOrCancel() {
@@ -38,6 +40,7 @@ final class ShortcutTests: XCTestCase {
         chosen.save(to: defaults)
 
         XCTAssertEqual(Shortcut.load(from: defaults), chosen)
+        XCTAssertEqual(Shortcut.load(from: defaults).keycapLabels, ["⌃", "⌥", "D"])
     }
 
     @MainActor

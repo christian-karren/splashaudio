@@ -10,10 +10,12 @@ struct Shortcut: Equatable {
     static let standard = Shortcut(keyCode: UInt32(kVK_ANSI_Semicolon), modifiers: UInt32(cmdKey | shiftKey), key: ";")
     static var current: Shortcut { load(from: .standard) }
 
-    var label: String {
+    var keycapLabels: [String] {
         let symbols = [(controlKey, "⌃"), (optionKey, "⌥"), (cmdKey, "⌘"), (shiftKey, "⇧")]
-        return symbols.filter { modifiers & UInt32($0.0) != 0 }.map(\.1).joined() + key
+        return symbols.filter { modifiers & UInt32($0.0) != 0 }.map(\.1) + [key]
     }
+
+    var label: String { keycapLabels.joined() }
 
     var flags: CGEventFlags {
         var flags = CGEventFlags()

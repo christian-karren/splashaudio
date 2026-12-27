@@ -118,7 +118,9 @@ final class StatusBarController: NSObject, NSMenuDelegate {
     private let warningBadge = WarningBadge()
     private var dictationNotice: NSPanel?
     private var hideDictationNotice: DispatchWorkItem?
-    private lazy var splashGlyph = Self.makeSplashGlyph()
+    private lazy var talkbotGlyph = Self.makeTalkbotGlyph()
+    private lazy var recordingGlyph = NSImage(systemSymbolName: "mic.fill", accessibilityDescription: nil)?
+        .withSymbolConfiguration(.init(pointSize: 14, weight: .medium).applying(.init(paletteColors: [.systemRed])))
     private let statusMenuItem = NSMenuItem(title: "Starting…", action: nil, keyEquivalent: "")
     private let permissionsMenuItem = NSMenuItem(
         title: "Permissions…", action: #selector(handleShowPermissions), keyEquivalent: ""
@@ -175,7 +177,6 @@ final class StatusBarController: NSObject, NSMenuDelegate {
             guard let button = item.button else { return }
             let appearance = state.menuBarAppearance
             hotkeyMenuItem.title = "Hotkey: \(Shortcut.current.label)"
-            button.contentTintColor = appearance == .recording ? .systemRed : nil
             warningBadge.isHidden = appearance != .warning
             permissionsMenuItem.isHidden = !needsPermissions
             fixShortcutMenuItem.isHidden = state != .hotkeyUnavailable
@@ -188,9 +189,8 @@ final class StatusBarController: NSObject, NSMenuDelegate {
 
             switch appearance {
             case .loading: button.image = symbol("hourglass")
-            case .ready, .warning: button.image = splashGlyph
-            case .recording:
-                button.image = symbol("mic.fill")
+            case .ready, .warning: button.image = talkbotGlyph
+            case .recording: button.image = recordingGlyph
             case .transcribing: button.image = symbol("waveform.badge.magnifyingglass")
             }
         }
@@ -325,33 +325,24 @@ final class StatusBarController: NSObject, NSMenuDelegate {
         return image
     }
 
-    private static func makeSplashGlyph() -> NSImage {
+    private static func makeTalkbotGlyph() -> NSImage {
         let image = NSImage(size: NSSize(width: 18, height: 18), flipped: false) { _ in
             NSColor.black.setFill()
-            NSColor.black.setStroke()
-            let mic = NSBezierPath(roundedRect: NSRect(x: 6.25, y: 7.5, width: 5.5, height: 9.5), xRadius: 2.75, yRadius: 2.75)
-            mic.windingRule = .evenOdd
-            for y in [10.0, 11.7, 13.4] {
-                mic.appendRoundedRect(NSRect(x: 7.2, y: y, width: 3.6, height: 0.8), xRadius: 0.4, yRadius: 0.4)
+            let head = NSBezierPath(roundedRect: NSRect(x: 2.5, y: 2.5, width: 13, height: 11),
+                                    xRadius: 2.5, yRadius: 2.5)
+            head.windingRule = .evenOdd
+            for x in [5.0, 10.5] {
+                head.appendOval(in: NSRect(x: x, y: 8, width: 2.5, height: 2.5))
             }
-            mic.fill()
-
-            let lines = NSBezierPath()
-            lines.lineWidth = 1.25
-            lines.lineCapStyle = .round
-            lines.move(to: NSPoint(x: 4.25, y: 11))
-            lines.line(to: NSPoint(x: 4.25, y: 9.5))
-            lines.curve(to: NSPoint(x: 9, y: 5.25), controlPoint1: NSPoint(x: 4.25, y: 7), controlPoint2: NSPoint(x: 6.5, y: 5.25))
-            lines.curve(to: NSPoint(x: 13.75, y: 9.5), controlPoint1: NSPoint(x: 11.5, y: 5.25), controlPoint2: NSPoint(x: 13.75, y: 7))
-            lines.line(to: NSPoint(x: 13.75, y: 11))
-            lines.move(to: NSPoint(x: 9, y: 5.25))
-            lines.line(to: NSPoint(x: 9, y: 3.55))
-            for offset in [0.0, -2.25] {
-                lines.move(to: NSPoint(x: 1, y: 4.6 + offset))
-                lines.curve(to: NSPoint(x: 8, y: 3.5 + offset), controlPoint1: NSPoint(x: 3.5, y: 6.3 + offset), controlPoint2: NSPoint(x: 5.3, y: 3 + offset))
-                lines.curve(to: NSPoint(x: 17, y: 6 + offset), controlPoint1: NSPoint(x: 11.5, y: 3.6 + offset), controlPoint2: NSPoint(x: 14.1, y: 8.1 + offset))
+            head.appendRoundedRect(NSRect(x: 5.5, y: 4.75, width: 7, height: 1.75), xRadius: 0.75, yRadius: 0.75)
+            head.fill()
+            NSBezierPath(roundedRect: NSRect(x: 8.25, y: 13, width: 1.5, height: 3),
+                         xRadius: 0.5, yRadius: 0.5).fill()
+            NSBezierPath(ovalIn: NSRect(x: 7.5, y: 15, width: 3, height: 3)).fill()
+            for x in [0.5, 16.5] {
+                NSBezierPath(roundedRect: NSRect(x: x, y: 6, width: 1, height: 4),
+                             xRadius: 0.5, yRadius: 0.5).fill()
             }
-            lines.stroke()
             return true
         }
         image.isTemplate = true

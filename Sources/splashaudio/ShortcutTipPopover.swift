@@ -3,22 +3,34 @@ import AppKit
 @MainActor
 final class ShortcutTipPopover: NSObject, NSPopoverDelegate {
     private let popover = NSPopover()
-    private let size = NSSize(width: 292, height: 177)
     private var clickMonitors: [Any] = []
 
-    func show(anchoredTo button: NSStatusBarButton) -> Bool {
+    func show(anchoredTo button: NSStatusBarButton, isModelReady: Bool) -> Bool {
         guard let window = button.window, window.isVisible else { return false }
-        if popover.isShown { return true }
+        if popover.isShown {
+            update(isModelReady: isModelReady)
+            return true
+        }
         popover.behavior = .transient
         popover.delegate = self
-        popover.contentViewController = makeContent()
-        popover.contentSize = size
+        let content = TipContentController(target: self, dismiss: #selector(dismiss))
+        content.update(shortcut: .current, isModelReady: isModelReady)
+        popover.contentViewController = content
+        popover.contentSize = content.preferredContentSize
         popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
         if popover.isShown { monitorOutsideClicks() }
         return popover.isShown
     }
 
     func close() { popover.close() }
+
+    func update(isModelReady: Bool) {
+        guard popover.isShown, let content = popover.contentViewController as? TipContentController else { return }
+        content.update(shortcut: .current, isModelReady: isModelReady)
+        if popover.contentSize != content.preferredContentSize {
+            popover.contentSize = content.preferredContentSize
+        }
+    }
 
     func popoverDidClose(_ notification: Notification) {
         clickMonitors.forEach { NSEvent.removeMonitor($0) }
@@ -35,40 +47,104 @@ final class ShortcutTipPopover: NSObject, NSPopoverDelegate {
         clickMonitors = [local, global].compactMap { $0 }
     }
 
-    private func makeContent() -> NSViewController {
+    @objc private func dismiss() { popover.performClose(nil) }
+}
+
+@MainActor
+final class TipContentController: NSViewController {
+    private static let width: CGFloat = 328
+    private static let readyHeight: CGFloat = 220
+    private static let preparingHeight: CGFloat = 258
+    private let titleLabel = NSTextField(labelWithString: "")
+    private let hold = NSStackView()
+    private let tap = NSStackView()
+    private let loadingNote = NSTextField(wrappingLabelWithString:
+        "You can dictate now. Your words will appear once the speech model finishes loading.")
+    private var displayedShortcut: Shortcut?
+    private var heightConstraint: NSLayoutConstraint?
+
+    init(target: AnyObject, dismiss: Selector) {
+        super.init(nibName: nil, bundle: nil)
         let icon = NSImageView(image: NSApp.applicationIconImage)
-        let title = NSTextField(labelWithString: "Talkbot is ready")
-        title.font = .systemFont(ofSize: 17, weight: .semibold)
-        let shortcut = Shortcut.current.label
-        let tip = NSTextField(wrappingLabelWithString: "Hold \(shortcut) to dictate, or tap \(shortcut) for hands-free.")
-        tip.alignment = .center
-        tip.textColor = .secondaryLabelColor
-        let done = NSButton(title: "Got it", target: self, action: #selector(dismiss))
+        titleLabel.font = .systemFont(ofSize: 17, weight: .semibold)
+        loadingNote.alignment = .center
+        loadingNote.textColor = .secondaryLabelColor
+        let stop = NSTextField(labelWithString: "Tap again to stop.")
+        stop.textColor = .secondaryLabelColor
+        for row in [hold, tap] {
+            row.orientation = .horizontal
+            row.alignment = .centerY
+            row.spacing = 6
+        }
+        let done = NSButton(title: "Got it", target: target, action: dismiss)
         done.keyEquivalent = "\r"
-        let stack = NSStackView(views: [icon, title, tip, done])
+        let stack = NSStackView(views: [icon, titleLabel, hold, tap, stop, loadingNote, done])
         stack.orientation = .vertical
         stack.alignment = .centerX
         stack.spacing = 7
-        stack.setCustomSpacing(12, after: tip)
+        stack.setCustomSpacing(11, after: titleLabel)
         stack.translatesAutoresizingMaskIntoConstraints = false
 
-        let controller = NSViewController()
-        let view = NSView(frame: NSRect(origin: .zero, size: size))
-        controller.view = view
-        controller.preferredContentSize = size
+        let view = NSView(frame: NSRect(x: 0, y: 0, width: Self.width, height: Self.readyHeight))
+        self.view = view
         view.addSubview(stack)
+        let height = view.heightAnchor.constraint(equalToConstant: Self.readyHeight)
+        heightConstraint = height
         NSLayoutConstraint.activate([
             stack.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 19),
             stack.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -19),
             stack.centerYAnchor.constraint(equalTo: view.centerYAnchor),
-            view.widthAnchor.constraint(equalToConstant: size.width),
-            view.heightAnchor.constraint(equalToConstant: size.height),
+            view.widthAnchor.constraint(equalToConstant: Self.width),
+            height,
             icon.widthAnchor.constraint(equalToConstant: 43),
             icon.heightAnchor.constraint(equalToConstant: 43),
-            tip.widthAnchor.constraint(equalTo: stack.widthAnchor),
+            loadingNote.widthAnchor.constraint(equalTo: stack.widthAnchor),
         ])
-        return controller
     }
 
-    @objc private func dismiss() { popover.performClose(nil) }
+    required init?(coder: NSCoder) { nil }
+
+    func update(shortcut: Shortcut, isModelReady: Bool) {
+        if displayedShortcut != shortcut {
+            displayedShortcut = shortcut
+            setRow(hold, verb: "Hold", shortcut: shortcut, instruction: "to dictate.")
+            setRow(tap, verb: "Tap", shortcut: shortcut, instruction: "for hands-free.")
+        }
+        titleLabel.stringValue = isModelReady ? "Talkbot is ready" : "Preparing Talkbot…"
+        loadingNote.isHidden = isModelReady
+        let height = isModelReady ? Self.readyHeight : Self.preparingHeight
+        heightConstraint?.constant = height
+        preferredContentSize = NSSize(width: Self.width, height: height)
+    }
+
+    private func setRow(_ row: NSStackView, verb: String, shortcut: Shortcut, instruction: String) {
+        row.views.forEach { row.removeView($0) }
+        let keys = NSStackView(views: shortcut.keycapLabels.map(makeKeycap))
+        keys.spacing = 3
+        row.addArrangedSubview(NSTextField(labelWithString: verb))
+        row.addArrangedSubview(keys)
+        row.addArrangedSubview(NSTextField(labelWithString: instruction))
+    }
+
+    private func makeKeycap(_ key: String) -> NSView {
+        let label = NSTextField(labelWithString: key)
+        label.font = .systemFont(ofSize: 13, weight: .semibold)
+        label.alignment = .center
+        label.translatesAutoresizingMaskIntoConstraints = false
+        let cap = NSBox()
+        cap.boxType = .custom
+        cap.borderWidth = 1
+        cap.borderColor = .separatorColor
+        cap.fillColor = .quaternaryLabelColor.withAlphaComponent(0.08)
+        cap.cornerRadius = 4
+        cap.contentViewMargins = .zero
+        cap.contentView?.addSubview(label)
+        NSLayoutConstraint.activate([
+            cap.heightAnchor.constraint(equalToConstant: 22),
+            cap.widthAnchor.constraint(equalToConstant: max(23, ceil(label.intrinsicContentSize.width) + 10)),
+            label.centerXAnchor.constraint(equalTo: cap.centerXAnchor),
+            label.centerYAnchor.constraint(equalTo: cap.centerYAnchor),
+        ])
+        return cap
+    }
 }

@@ -54,7 +54,7 @@ final class AppStateTests: XCTestCase {
         XCTAssertEqual(attempts, 2)
     }
 
-    func testMenuBarAppearanceKeepsWarningsOnTheSplashGlyph() {
+    func testMenuBarAppearanceKeepsWarningsOnTheTalkbotGlyph() {
         for state in [AppState.modelFailed("Offline"), .needsAccessibility, .needsMicrophone, .hotkeyUnavailable, .error("Paste failed")] {
             XCTAssertEqual(state.menuBarAppearance, .warning)
         }
@@ -133,6 +133,33 @@ final class AppStateTests: XCTestCase {
                 XCTAssertTrue(installRequested)
             }
         }
+    }
+
+    @MainActor
+    func testShortcutTipUpdatesReadinessAndTheDisplayedShortcut() {
+        _ = NSApplication.shared
+        let tip = TipContentController(target: NSApp, dismiss: #selector(NSApplication.terminate(_:)))
+        func visibleLabels(in view: NSView) -> [String] {
+            guard !view.isHidden else { return [] }
+            if let field = view as? NSTextField { return [field.stringValue] }
+            return view.subviews.flatMap { visibleLabels(in: $0) }
+        }
+
+        tip.update(shortcut: .standard, isModelReady: false)
+        let loading = visibleLabels(in: tip.view)
+        XCTAssertTrue(loading.contains("Preparing Talkbot…"))
+        XCTAssertFalse(loading.contains("Talkbot is ready"))
+        XCTAssertTrue(loading.contains { $0.contains("Your words will appear") })
+        XCTAssertEqual(loading.filter { $0 == ";" }.count, 2)
+        XCTAssertTrue(loading.contains("Tap again to stop."))
+
+        let chosen = Shortcut(keyCode: 96, modifiers: 0, key: "F5")
+        tip.update(shortcut: chosen, isModelReady: true)
+        let ready = visibleLabels(in: tip.view)
+        XCTAssertTrue(ready.contains("Talkbot is ready"))
+        XCTAssertFalse(ready.contains { $0.contains("Your words will appear") })
+        XCTAssertFalse(ready.contains(";"))
+        XCTAssertEqual(ready.filter { $0 == "F5" }.count, 2)
     }
 
     func testModelProgressDistinguishesDownloadFromLoading() {

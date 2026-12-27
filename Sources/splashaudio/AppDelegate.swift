@@ -232,7 +232,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func showShortcutTipIfPossible() {
         guard wantsShortcutTip, permissionsGranted, hotkeyRegistration.isRegistered,
               modelState?.modelFailureDetail == nil, let anchor = statusBar.item.button,
-              shortcutTip.show(anchoredTo: anchor) else { return }
+              shortcutTip.show(anchoredTo: anchor, isModelReady: modelState == nil) else { return }
         wantsShortcutTip = false
         UserDefaults.standard.set(true, forKey: Self.hasSeenShortcutTipKey)
     }
@@ -396,6 +396,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             accessibilityGranted: accessibilityGranted,
             canReset: showAccessibilityRecovery, isResetting: resettingAccessibility
         )
+        if modelState?.modelFailureDetail != nil {
+            shortcutTip.close()
+        } else {
+            shortcutTip.update(isModelReady: modelState == nil)
+        }
         showShortcutTipIfPossible()
     }
 
