@@ -9,13 +9,13 @@ Open source under the MIT license — fork it, change it, ship it.
 ## Requirements
 
 - macOS 14 (Sonoma) or later, on an Apple silicon or Intel Mac
-- An internet connection on first launch to download the English speech model, and about 500 MB of disk space for it
+- About 500 MB of disk space for the app and its bundled English speech model. No internet connection is needed to dictate.
 
 ## Install the private Mac build
 
 1. Quit any running copy of Talkbot. Open the downloaded **.dmg**, then drag `Talkbot.app` onto its **Applications** shortcut. Replace the previous copy if prompted. If upgrading from before the rename, remove `Splash Audio.app` (or `splashaudio.app` for builds 1 and 2) from **Applications** so you don’t open it by mistake. If you downloaded the **.zip** instead, unzipping is only the first step: move the extracted app to **Applications**. You can also use **Install in Applications…** in the setup window if you opened an extracted copy elsewhere.
 2. In **Applications**, double-click `Talkbot.app` (not the download). The private build is self-signed, not notarized. If macOS blocks it, check **System Settings → Privacy & Security** for **Open Anyway**. Use it only for a download you trust. If macOS blocks the download or installed app and doesn't offer **Open Anyway**, stop and contact the person who provided the build.
-3. **Talkbot Setup** opens when you launch the app. Grant Microphone and Accessibility access, wait for the local speech model, then try the shortcut in another app’s text field. The checkmarks update as you complete each step. Closing Setup leaves Talkbot running in the menu bar. If the mic-and-waves icon shows a yellow dot, open its menu and choose **Finish Setup…** or **Fix Shortcut…**. Otherwise, choose **Show Setup…** from the menu or reopen the app from **Applications**.
+3. If macOS permissions are missing, Talkbot asks for Microphone and Accessibility access. Once both are granted, the window closes and a shortcut tip appears under the menu-bar icon. Focus a text field in another app and hold **⌘⇧;** to dictate. Reopen Talkbot from **Applications** to see the tip again.
 
 ## Build & install
 
@@ -29,7 +29,7 @@ mv "Talkbot.app" /Applications/
 open "/Applications/Talkbot.app"
 ```
 
-The first build pulls FluidAudio from GitHub, then compiles in release mode. Subsequent builds reuse the files in `.build`.
+The first build pulls FluidAudio from GitHub and the speech models from Hugging Face, then compiles in release mode. Subsequent builds reuse the files in `.build`.
 
 To package a private build, use the same **Splash Audio Private Release** code-signing identity in the login keychain on the release Mac each time. In Keychain Access, select a self-signed **Code Signing** certificate (Certificate Assistant → Create a Certificate) if provisioning a new release Mac. Reuse the existing identity when moving between build machines; store its private key securely outside the repository. Use the certificate fingerprint shown by `security find-identity -p codesigning`:
 
@@ -44,14 +44,12 @@ To create the drag-to-Applications disk image after building, run `./make-dmg.sh
 
 ## One-time permissions
 
-1. **Microphone**: Choose **Open Microphone Settings…** in the setup window or menu, then click **Allow** in the macOS prompt. If you previously declined, the same button opens System Settings, where you can enable **Talkbot**.
-2. **Accessibility** (required for Talkbot to paste at the cursor): Choose **Open Accessibility Settings…** in the setup window or menu and enable **Talkbot**. If it's missing, click `+` and add `/Applications/Talkbot.app`.
+1. **Microphone**: Choose **Grant Access…** in the permissions window, then click **Allow** in the macOS prompt. If you previously declined, choose **Open Settings…** in the Microphone row and enable **Talkbot**.
+2. **Accessibility** (required for Talkbot to paste at the cursor): Choose **Open Settings…** in the Accessibility row and enable **Talkbot**. If it's missing, click `+` and add `/Applications/Talkbot.app`.
 
-If the switch is already on but Setup still shows Accessibility as missing, return to Setup and choose **Reset & Re-grant**. Setup checks automatically; it can’t read the switch itself. Reset clears only Talkbot’s Accessibility entry. Add the copy in Applications and turn it on again. If macOS asks you to quit and reopen after a permission change, do so. If the menu says the shortcut is unavailable, free up the shortcut (**⌘⇧;** unless you changed it) in the app using it. Talkbot retries automatically, or you can click **Try Again** in Setup.
+If the switch is already on but Talkbot still shows Accessibility as missing, return to the permissions window and choose **Reset & Re-grant**. This clears only Talkbot’s Accessibility entry. Add the copy in Applications and turn it on again. If macOS asks you to quit and reopen after a permission change, do so. If the menu says the shortcut is unavailable, free it in the app using it (Talkbot retries automatically) or choose **Fix Shortcut…**.
 
 ## Usage
-
-In Setup, hold **⌘⇧;** or click **Start Recording** to try dictation. Your transcript appears in Setup, without using Accessibility or pasting into another app.
 
 - Hold **⌘⇧;** while speaking. The menu bar icon turns red and a **Listening** label appears near the bottom of the screen.
 - Press **Esc** while recording to discard it. Nothing is pasted.
@@ -68,7 +66,7 @@ From the menu bar you can also:
 - **Microphone**: follow the system default or pick a specific input. If the chosen one isn't available, the system default is used and you're told.
 - **Launch at Login**: off until you turn it on.
 
-On first launch Talkbot downloads the English speech model (Parakeet TDT 0.6B v2, ~450 MB) to `~/Library/Application Support/Splash Audio/` and shows progress in Setup. You can record while it downloads or loads; the recording is kept and transcribed once the model is ready. If you have switched apps by then, the text is left on the clipboard. If the model can’t load, use **Error Details…** in Setup, then **Retry Model Setup**. Audio stays on your Mac.
+Talkbot ships with Parakeet TDT 0.6B v2 and Silero voice detection and starts loading them at launch. You can record while the model loads; the recording is kept and transcribed once it’s ready. If you switch apps before then, the text is left on the clipboard. If the model can’t load, the menu offers **Error Details…** and **Retry Model Load**. Audio stays on your Mac.
 
 ## How it works
 

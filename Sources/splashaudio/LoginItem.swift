@@ -1,4 +1,3 @@
-import AppKit
 import ServiceManagement
 
 enum LoginItem {
@@ -24,9 +23,4 @@ enum LoginItem {
         }
     }
 
-    static func launchedApp(with event: NSAppleEventDescriptor?) -> Bool {
-        event?.eventID == AEEventID(kAEOpenApplication)
-            && event?.paramDescriptor(forKeyword: AEKeyword(keyAEPropData))?.enumCodeValue
-                == OSType(keyAELaunchedAsLogInItem)
-    }
 }

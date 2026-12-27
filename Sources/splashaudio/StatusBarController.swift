@@ -1,12 +1,7 @@
 import AppKit
 
-enum DictationDestination: Equatable {
-    case setup
-    case external(pid_t)
-}
-
 enum DictationStart: Equatable {
-    case available(DictationDestination)
+    case available(pid_t)
     case blocked(String)
 
     var canStart: Bool {
@@ -30,10 +25,10 @@ enum AppState: Equatable {
     var title: String {
         switch self {
         case .loading(let label), .error(let label): return label
-        case .modelFailed: return "Model setup failed — see Error Details and retry"
+        case .modelFailed: return "Couldn’t load the speech model"
         case .needsAccessibility: return "Needs Accessibility permission"
         case .needsMicrophone: return "Needs Microphone permission"
-        case .hotkeyUnavailable: return "\(Shortcut.current.label) is in use — free it in the other app, then click Try Again in Setup."
+        case .hotkeyUnavailable: return "\(Shortcut.current.label) is in use — change shortcuts or free it in the other app."
         case .idle: return "Ready — \(Shortcut.current.label) to dictate"
         case .recording: return "Recording — release or tap \(Shortcut.current.label) to stop, Esc to cancel"
         case .transcribing: return "Transcribing…"
@@ -66,26 +61,21 @@ enum AppState: Equatable {
 
     func dictationStart(
         modelState: AppState? = nil,
-        setupIsKey: Bool, microphoneGranted: Bool, accessibilityGranted: Bool, externalTarget: pid_t?
+        microphoneGranted: Bool, accessibilityGranted: Bool, externalTarget: pid_t?
     ) -> DictationStart {
         let shown = presented(whileModelIs: modelState)
         let busy = self == .recording || self == .transcribing
         guard !busy, shown.acceptsDictation else { return .blocked(busy ? title : shown.title) }
         guard microphoneGranted else {
-            return .blocked("Allow Microphone access in Talkbot Setup to record.")
+            return .blocked("Allow Microphone access in Talkbot Permissions to record.")
         }
-        if setupIsKey { return .available(.setup) }
         guard accessibilityGranted else {
-            return .blocked("Allow Accessibility in Talkbot Setup to dictate into other apps.")
+            return .blocked("Allow Accessibility in Talkbot Permissions to dictate into other apps.")
         }
         guard let externalTarget else {
-            return .blocked("Open Talkbot Setup to practice, or focus another app to dictate there.")
+            return .blocked("Focus a text field in another app to dictate there.")
         }
-        return .available(.external(externalTarget))
-    }
-
-    func discardsOnSetupClose(destination: DictationDestination?) -> Bool {
-        destination == .setup && (self == .recording || self == .transcribing)
+        return .available(externalTarget)
     }
 
     var menuBarAppearance: MenuBarAppearance {
@@ -98,7 +88,7 @@ enum AppState: Equatable {
         }
     }
 
-    func resolvingSetup(accessibilityGranted: Bool, microphoneGranted: Bool, hotkeyRegistered: Bool) -> Self {
+    func resolvingAvailability(accessibilityGranted: Bool, microphoneGranted: Bool, hotkeyRegistered: Bool) -> Self {
         guard canStartRecording else { return self }
         if !microphoneGranted { return .needsMicrophone }
         if !accessibilityGranted { return .needsAccessibility }
@@ -113,9 +103,7 @@ enum MenuBarAppearance {
 
 final class StatusBarController: NSObject, NSMenuDelegate {
     var onQuit: (() -> Void)?
-    var onShowSetup: (() -> Void)?
-    var onOpenAccessibilitySettings: (() -> Void)?
-    var onOpenMicrophoneSettings: (() -> Void)?
+    var onShowPermissions: (() -> Void)?
     var onRetryModel: (() -> Void)?
     var onCopyLastDictation: ((String) -> Void)?
     var onChangeShortcut: (() -> Void)?
@@ -131,24 +119,18 @@ final class StatusBarController: NSObject, NSMenuDelegate {
     private var hideDictationNotice: DispatchWorkItem?
     private lazy var splashGlyph = Self.makeSplashGlyph()
     private let statusMenuItem = NSMenuItem(title: "Starting…", action: nil, keyEquivalent: "")
-    private let finishSetupMenuItem = NSMenuItem(
-        title: "Finish Setup…", action: #selector(handleShowSetup), keyEquivalent: ""
+    private let permissionsMenuItem = NSMenuItem(
+        title: "Permissions…", action: #selector(handleShowPermissions), keyEquivalent: ""
     )
-    private let showSetupMenuItem = NSMenuItem(
-        title: "Show Setup…", action: #selector(handleShowSetup), keyEquivalent: ""
+    private let fixShortcutMenuItem = NSMenuItem(
+        title: "Fix Shortcut…", action: #selector(handleChangeShortcut), keyEquivalent: ""
     )
-    private let accessibilityMenuItem = NSMenuItem(
-        title: "Open Accessibility Settings…",
-        action: #selector(handleOpenAccessibility),
-        keyEquivalent: ""
+    private let modelDetailsMenuItem = NSMenuItem(
+        title: "Error Details…", action: #selector(handleModelDetails), keyEquivalent: ""
     )
-    private let microphoneMenuItem = NSMenuItem(
-        title: "Open Microphone Settings…",
-        action: #selector(handleOpenMicrophone),
-        keyEquivalent: ""
-    )
+    private var modelFailureDetail: String?
     private let retryModelMenuItem = NSMenuItem(
-        title: "Retry Model Setup",
+        title: "Retry Model Load",
         action: #selector(handleRetryModel),
         keyEquivalent: ""
     )
@@ -183,20 +165,20 @@ final class StatusBarController: NSObject, NSMenuDelegate {
         setState(.loading("Starting…"))
     }
 
-    func setState(_ state: AppState, showAccessibilitySettings: Bool = false, showMicrophoneSettings: Bool = false) {
+    func setState(_ state: AppState, needsPermissions: Bool = false) {
         DispatchQueue.main.async { [self] in
             guard let button = item.button else { return }
             let appearance = state.menuBarAppearance
             hotkeyMenuItem.title = "Hotkey: \(Shortcut.current.label)"
             button.contentTintColor = appearance == .recording ? .systemRed : nil
             warningBadge.isHidden = appearance != .warning
-            finishSetupMenuItem.isHidden = appearance != .warning
-            finishSetupMenuItem.title = state == .hotkeyUnavailable ? "Fix Shortcut…" : "Finish Setup…"
-            showSetupMenuItem.isHidden = appearance == .warning
+            permissionsMenuItem.isHidden = !needsPermissions
+            fixShortcutMenuItem.isHidden = state != .hotkeyUnavailable
+            changeShortcutMenuItem.isHidden = state == .hotkeyUnavailable
             button.setAccessibilityLabel("Talkbot: \(state.title)")
-            accessibilityMenuItem.isHidden = !showAccessibilitySettings
-            microphoneMenuItem.isHidden = !showMicrophoneSettings
-            retryModelMenuItem.isHidden = state.modelFailureDetail == nil
+            modelFailureDetail = state.modelFailureDetail
+            modelDetailsMenuItem.isHidden = modelFailureDetail == nil
+            retryModelMenuItem.isHidden = modelFailureDetail == nil
             statusMenuItem.title = state.title
 
             switch appearance {
@@ -250,13 +232,15 @@ final class StatusBarController: NSObject, NSMenuDelegate {
     }
 
     private func configureMenu() {
-        finishSetupMenuItem.target = self
-        finishSetupMenuItem.isHidden = true
-        menu.addItem(finishSetupMenuItem)
+        for actionItem in [permissionsMenuItem, fixShortcutMenuItem] {
+            actionItem.target = self
+            actionItem.isHidden = true
+            menu.addItem(actionItem)
+        }
         menu.addItem(statusMenuItem)
         menu.addItem(.separator())
 
-        for actionItem in [microphoneMenuItem, accessibilityMenuItem, retryModelMenuItem] {
+        for actionItem in [modelDetailsMenuItem, retryModelMenuItem] {
             actionItem.target = self
             actionItem.isHidden = true
             menu.addItem(actionItem)
@@ -280,8 +264,6 @@ final class StatusBarController: NSObject, NSMenuDelegate {
 
         menu.addItem(.separator())
 
-        showSetupMenuItem.target = self
-        menu.addItem(showSetupMenuItem)
         let quit = NSMenuItem(title: "Quit Talkbot", action: #selector(handleQuit), keyEquivalent: "q")
         quit.target = self
         menu.addItem(quit)
@@ -373,16 +355,17 @@ final class StatusBarController: NSObject, NSMenuDelegate {
         onQuit?()
     }
 
-    @objc private func handleShowSetup() {
-        onShowSetup?()
+    @objc private func handleShowPermissions() {
+        onShowPermissions?()
     }
 
-    @objc private func handleOpenAccessibility() {
-        onOpenAccessibilitySettings?()
-    }
-
-    @objc private func handleOpenMicrophone() {
-        onOpenMicrophoneSettings?()
+    @objc private func handleModelDetails() {
+        guard let modelFailureDetail else { return }
+        let alert = NSAlert()
+        alert.messageText = "Couldn’t load the speech model"
+        alert.informativeText = modelFailureDetail
+        NSApp.activate()
+        alert.runModal()
     }
 
     @objc private func handleRetryModel() {

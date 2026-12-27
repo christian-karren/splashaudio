@@ -47,10 +47,6 @@ struct DictationHotkey {
         self.downSince = nil
     }
 
-    mutating func startedWithButton() {
-        mode = .latched
-    }
-
     mutating func recordingEnded() {
         mode = .idle
     }

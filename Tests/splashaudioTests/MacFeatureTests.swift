@@ -1,5 +1,4 @@
 import AppKit
-import Carbon.HIToolbox
 import XCTest
 @testable import splashaudio
 
@@ -39,6 +38,15 @@ final class MacFeatureTests: XCTestCase {
 
     func testUnpluggedMicrophoneHasNoDevice() {
         XCTAssertNil(Microphones.deviceID(forUID: "splashaudio-test-missing-device"))
+    }
+
+    func testStartingWithoutAnInputDeviceReportsAnError() throws {
+        guard !Microphones.hasDefaultInput, Microphones.selected() == nil else {
+            throw XCTSkip("Requires no default input device or chosen microphone")
+        }
+        XCTAssertThrowsError(try AudioRecorder().start()) { error in
+            XCTAssertEqual(error.localizedDescription, "No microphone is available.")
+        }
     }
 
     @MainActor
@@ -83,20 +91,4 @@ final class MacFeatureTests: XCTestCase {
         XCTAssertEqual(LoginItem.change(from: .requiresApproval), .openSettings)
     }
 
-    func testOnlyALoginItemLaunchSkipsSetup() {
-        let event = NSAppleEventDescriptor(
-            eventClass: AEEventClass(kCoreEventClass), eventID: AEEventID(kAEOpenApplication),
-            targetDescriptor: nil, returnID: AEReturnID(kAutoGenerateReturnID),
-            transactionID: AETransactionID(kAnyTransactionID)
-        )
-        XCTAssertFalse(LoginItem.launchedApp(with: event))
-        XCTAssertFalse(LoginItem.launchedApp(with: nil))
-
-        event.setParam(
-            NSAppleEventDescriptor(enumCode: OSType(keyAELaunchedAsLogInItem)),
-            forKeyword: AEKeyword(keyAEPropData)
-        )
-
-        XCTAssertTrue(LoginItem.launchedApp(with: event))
-    }
 }

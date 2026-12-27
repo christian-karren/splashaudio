@@ -8,7 +8,7 @@ struct AccessibilityRecovery {
         if settingsOpenedAt == nil { settingsOpenedAt = now }
     }
 
-    mutating func returnedToSetup() {
+    mutating func returnedToTalkbot() {
         if settingsOpenedAt != nil { returnedFromSettings = true }
     }
 
