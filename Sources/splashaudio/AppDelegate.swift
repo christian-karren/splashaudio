@@ -75,6 +75,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         hotkey.onPress = { [weak self] time in
             guard let self else { return }
             self.refreshPermissions()
+            self.shortcutTip.close()
             let start = (self.clipboardRestoreID == nil ? self.state : .idle).dictationStart(
                 modelState: self.modelState,
                 microphoneGranted: self.microphoneGranted,
@@ -233,7 +234,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func showShortcutTipIfPossible() {
         guard wantsShortcutTip, permissionsGranted, hotkeyRegistration.isRegistered,
               modelState?.modelFailureDetail == nil, let anchor = statusBar.item.button,
-              shortcutTip.show(anchoredTo: anchor, isModelReady: modelState == nil) else { return }
+              shortcutTip.show(anchoredTo: anchor) else { return }
         wantsShortcutTip = false
         UserDefaults.standard.set(true, forKey: Self.hasSeenShortcutTipKey)
     }
@@ -335,6 +336,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         refreshPermissions()
         if chosen?.isSoloOption == true && inputMonitoringGranted == false { showPermissions() }
+        shortcutTip.updateShortcut()
         refreshState()
     }
 
@@ -402,8 +404,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         )
         if modelState?.modelFailureDetail != nil {
             shortcutTip.close()
-        } else {
-            shortcutTip.update(isModelReady: modelState == nil)
         }
         showShortcutTipIfPossible()
     }
