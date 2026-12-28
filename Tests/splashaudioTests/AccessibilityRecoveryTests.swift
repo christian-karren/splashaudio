@@ -18,10 +18,10 @@ final class AccessibilityRecoveryTests: XCTestCase {
     func testResetAppearsImmediatelyOnReturnFromSettings() {
         var recovery = AccessibilityRecovery()
         let start = Date(timeIntervalSince1970: 100)
-        recovery.returnedToSetup()
+        recovery.returnedToTalkbot()
         XCTAssertFalse(recovery.canReset(at: start))
         recovery.openedSettings(at: start)
-        recovery.returnedToSetup()
+        recovery.returnedToTalkbot()
         XCTAssertTrue(recovery.canReset(at: start.addingTimeInterval(1)))
     }
 }

@@ -12,13 +12,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var paster: Paster!
     private var recordedAudio: StreamingBuffer?
     private var dictationHotkey = DictationHotkey()
-    private var recordingDestination: DictationDestination?
+    private var recordingTarget: pid_t?
     private var finishingRecording: Task<Void, Never>?
     /// Backups of recordings still being transcribed; quitting doesn't wait for their cleanup.
     var pendingBackups: Set<URL> = []
     private var clipboardRestoreID: UUID?
-    private var practiceTranscript: String?
-    private var practiceDetail: String?
 
     private var accessibilityGranted = false
     private var accessibilityRecovery = AccessibilityRecovery()
@@ -27,9 +25,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var microphoneStatus: AVAuthorizationStatus = .notDetermined
     private var microphoneGranted: Bool { microphoneStatus == .authorized }
     private var hotkeyRegistration = HotkeyRegistration()
-    private var hasTriedDictation = UserDefaults.standard.bool(forKey: "HasPracticedDictation")
     private var permissionTimer: Timer?
-    private var setupWindow: SetupWindowController?
+    private var permissionsWindow: PermissionsWindowController?
+    private var permissionsGranted: Bool { microphoneGranted && accessibilityGranted }
+    private let shortcutTip = ShortcutTipPopover()
+    private var wantsShortcutTip = false
+    private static let hasSeenShortcutTipKey = "HasSeenShortcutTip"
     private var shortcutRecorder: ShortcutRecorderWindowController?
     private let listeningIndicator = ListeningIndicator()
     private var state: AppState = .idle
@@ -42,25 +43,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     )
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        let launchedAtLogin = LoginItem.launchedApp(with: NSAppleEventManager.shared().currentAppleEvent)
+        NSApp.setActivationPolicy(.accessory)
         Task {
             do {
                 try await installation.trashPreviousAppOnLaunch(terminate: Self.terminatePreviousApp)
             } catch {
                 NSLog("splashaudio: couldn't move the previous app to Trash: \(error)")
             }
-            finishLaunching(launchedAtLogin: launchedAtLogin)
+            finishLaunching()
         }
     }
 
-    private func finishLaunching(launchedAtLogin: Bool) {
+    private func finishLaunching() {
         guard claimPrimaryInstance() else { return }
 
-        statusBar = StatusBarController()
+        statusBar = StatusBarController(showInstallInApplications: installation.canOfferInstall)
         statusBar.onQuit = { NSApp.terminate(nil) }
-        statusBar.onShowSetup = { [weak self] in self?.showSetup() }
-        statusBar.onOpenAccessibilitySettings = { [weak self] in self?.openAccessibilitySettings() }
-        statusBar.onOpenMicrophoneSettings = { [weak self] in self?.requestMicrophoneAccess() }
+        statusBar.onShowPermissions = { [weak self] in self?.showPermissions() }
+        statusBar.onInstall = { [weak self] in self?.installInApplications() }
         statusBar.onRetryModel = { [weak self] in self?.retryModel() }
         statusBar.onCopyLastDictation = { [weak self] text in self?.paster.copy(text) }
         statusBar.onChangeShortcut = { [weak self] in self?.changeShortcut() }
@@ -76,14 +76,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self.refreshPermissions()
             let start = (self.clipboardRestoreID == nil ? self.state : .idle).dictationStart(
                 modelState: self.modelState,
-                setupIsKey: self.setupWindow?.window?.isKeyWindow == true,
                 microphoneGranted: self.microphoneGranted,
                 accessibilityGranted: self.accessibilityGranted,
                 externalTarget: Paster.externalPasteTarget
             )
             switch self.dictationHotkey.press(at: time, canStart: start.canStart) {
             case .start:
-                if case .available(let destination) = start { self.startRecording(to: destination) }
+                if case .available(let target) = start { self.startRecording(to: target) }
             case .stop:
                 self.finishRecording()
             case .unavailable:
@@ -107,11 +106,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         refreshPermissions()
         loadModel()
-        if launchedAtLogin && accessibilityGranted && microphoneGranted {
-            NSApp.setActivationPolicy(.accessory)
-        } else {
-            showSetup()
-        }
+        presentOnboarding()
         permissionTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
             DispatchQueue.main.async { [weak self] in
                 guard let self else { return }
@@ -124,6 +119,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 if !self.hotkeyRegistration.isRegistered {
                     self.retryHotkeyRegistration(reportFailure: false)
                 }
+                self.showShortcutTipIfPossible()
             }
         }
     }
@@ -150,13 +146,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard statusBar != nil else { return false }
         refreshPermissions()
         retryHotkeyRegistration(reportFailure: false)
-        showSetup()
+        presentOnboarding(reopened: true)
         return false
     }
 
     func applicationDidBecomeActive(_ notification: Notification) {
         guard statusBar != nil else { return }
-        accessibilityRecovery.returnedToSetup()
+        accessibilityRecovery.returnedToTalkbot()
         refreshPermissions()
         retryHotkeyRegistration(reportFailure: false)
     }
@@ -219,28 +215,45 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return lhs.processIdentifier < rhs.processIdentifier
     }
 
-    private func showSetup() {
-        if setupWindow == nil {
-            let controller = SetupWindowController(offersInstall: installation.canOfferInstall)
-            controller.onOpenAccessibilitySettings = { [weak self] in self?.openAccessibilitySettings() }
+    private func presentOnboarding(reopened: Bool = false) {
+        switch OnboardingPresentation(
+            permissionsGranted: permissionsGranted,
+            hasSeenTip: UserDefaults.standard.bool(forKey: Self.hasSeenShortcutTipKey),
+            reopened: reopened
+        ) {
+        case .permissions: showPermissions()
+        case .shortcutTip:
+            wantsShortcutTip = true
+            showShortcutTipIfPossible()
+        case .none: break
+        }
+    }
+
+    private func showShortcutTipIfPossible() {
+        guard wantsShortcutTip, permissionsGranted, hotkeyRegistration.isRegistered,
+              modelState?.modelFailureDetail == nil, let anchor = statusBar.item.button,
+              shortcutTip.show(anchoredTo: anchor, isModelReady: modelState == nil) else { return }
+        wantsShortcutTip = false
+        UserDefaults.standard.set(true, forKey: Self.hasSeenShortcutTipKey)
+    }
+
+    private func showPermissions() {
+        guard !permissionsGranted else { return }
+        if permissionsWindow == nil {
+            let controller = PermissionsWindowController(offersInstall: installation.canOfferInstall)
+            controller.onOpenAccessibility = { [weak self] in self?.openAccessibilitySettings() }
             controller.onResetAccessibility = { [weak self] in self?.resetAccessibility() }
-            controller.onOpenMicrophoneSettings = { [weak self] in self?.requestMicrophoneAccess() }
-            controller.onRetryModel = { [weak self] in self?.retryModel() }
-            controller.onRetryHotkey = { [weak self] in self?.retryHotkeyRegistration() }
-            controller.onTogglePractice = { [weak self] in self?.togglePractice() }
+            controller.onGrantMicrophone = { [weak self] in self?.requestMicrophoneAccess() }
             controller.onInstall = { [weak self] in self?.installInApplications() }
-            controller.onClose = { [weak self] in
-                self?.discardPractice()
-                NSApp.setActivationPolicy(.accessory)
-            }
-            setupWindow = controller
+            controller.onClose = { NSApp.setActivationPolicy(.accessory) }
+            permissionsWindow = controller
         }
         refreshState()
         if NSApp.activationPolicy() != .regular {
             NSApp.setActivationPolicy(.regular)
         }
         DispatchQueue.main.async { [weak self] in
-            guard let controller = self?.setupWindow else { return }
+            guard let self, !self.permissionsGranted, let controller = self.permissionsWindow else { return }
             NSApp.activate()
             controller.showWindow(nil)
             controller.window?.makeKeyAndOrderFront(nil)
@@ -249,22 +262,36 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func installInApplications() {
-        guard let window = setupWindow?.window else { return }
+        guard installation.canOfferInstall else { return }
         let alert = NSAlert()
         alert.messageText = installation.replacesExistingApp
             ? "Replace the older copy in Applications?" : "Copy Talkbot to Applications?"
         alert.informativeText = "Talkbot will reopen from Applications. The copy you opened will not be deleted."
         alert.addButton(withTitle: installation.replacesExistingApp ? "Replace" : "Copy")
         alert.addButton(withTitle: "Cancel")
-        alert.beginSheetModal(for: window) { [weak self] response in
-            guard let self, response == .alertFirstButtonReturn else { return }
-            do {
-                try self.installation.install()
-                try self.installation.reopenWhenCurrentAppExits()
-                NSApp.terminate(nil)
-            } catch {
-                let failure = NSAlert(error: error)
+        if let window = permissionsWindow?.window, window.isVisible {
+            alert.beginSheetModal(for: window) { [weak self] response in
+                self?.completeInstall(response)
+            }
+        } else {
+            NSApp.activate()
+            completeInstall(alert.runModal())
+        }
+    }
+
+    private func completeInstall(_ response: NSApplication.ModalResponse) {
+        guard response == .alertFirstButtonReturn else { return }
+        do {
+            try installation.install()
+            try installation.reopenWhenCurrentAppExits()
+            NSApp.terminate(nil)
+        } catch {
+            let failure = NSAlert(error: error)
+            if let window = permissionsWindow?.window, window.isVisible {
                 failure.beginSheetModal(for: window)
+            } else {
+                NSApp.activate()
+                failure.runModal()
             }
         }
     }
@@ -322,7 +349,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func loadModel() {
-        setModelState(.loading("Checking model files…"))
+        setModelState(.loading("Loading model…"))
         Task { [weak self] in
             guard let self else { return }
             let (updates, continuation) = AsyncStream<Transcriber.ModelProgress>.makeStream(bufferingPolicy: .bufferingNewest(1))
@@ -362,25 +389,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let presentedState = presentedState
         statusBar.setState(
             presentedState,
-            showAccessibilitySettings: !accessibilityGranted,
-            showMicrophoneSettings: !microphoneGranted
+            needsPermissions: !permissionsGranted
         )
-        setupWindow?.setProgress(OnboardingProgress(
-            state: state,
-            modelState: modelState,
+        permissionsWindow?.update(
             microphoneStatus: microphoneStatus,
             accessibilityGranted: accessibilityGranted,
-            hotkeyRegistered: hotkeyRegistration.isRegistered,
-            hasTriedDictation: hasTriedDictation
-        ), practiceRecording: state == .recording && recordingDestination == .setup,
-            practiceTranscript: practiceTranscript, practiceDetail: practiceDetail)
-        setupWindow?.setAccessibilityRecovery(
             canReset: showAccessibilityRecovery, isResetting: resettingAccessibility
         )
+        if modelState?.modelFailureDetail != nil {
+            shortcutTip.close()
+        } else {
+            shortcutTip.update(isModelReady: modelState == nil)
+        }
+        showShortcutTipIfPossible()
     }
 
     private var presentedState: AppState {
-        appState.resolvingSetup(
+        appState.resolvingAvailability(
             accessibilityGranted: accessibilityGranted,
             microphoneGranted: microphoneGranted,
             hotkeyRegistered: hotkeyRegistration.isRegistered
@@ -394,9 +419,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let canReset = !accessibility && accessibilityRecovery.canReset()
         guard accessibilityGranted != accessibility || microphoneStatus != microphone
                 || showAccessibilityRecovery != canReset else { return }
+        let previouslyGranted = permissionsGranted
         showAccessibilityRecovery = canReset
         accessibilityGranted = accessibility
         microphoneStatus = microphone
+        if permissionsGranted && !previouslyGranted, let controller = permissionsWindow {
+            controller.close()
+            permissionsWindow = nil
+            NSApp.setActivationPolicy(.accessory)
+            wantsShortcutTip = true
+        } else if !permissionsGranted {
+            shortcutTip.close()
+        }
         refreshState()
     }
 
@@ -435,7 +469,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let prompt = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true]
             _ = AXIsProcessTrustedWithOptions(prompt as CFDictionary)
             openAccessibilitySettings()
-        } else if let window = setupWindow?.window {
+        } else if let window = permissionsWindow?.window {
             refreshState()
             let alert = NSAlert()
             alert.messageText = "Couldn’t reset Talkbot’s permission"
@@ -456,57 +490,41 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    private func togglePractice() {
-        refreshPermissions()
-        if state == .recording && recordingDestination == .setup {
-            finishRecording()
-        } else if state.canStartRecording && appState.acceptsDictation && microphoneGranted {
-            dictationHotkey.startedWithButton()
-            startRecording(to: .setup)
-        }
-    }
-
-    private func startRecording(to destination: DictationDestination) {
+    private func startRecording(to target: pid_t) {
         clipboardRestoreID = nil
-        if destination == .setup {
-            practiceTranscript = nil
-            practiceDetail = nil
-        }
         do {
             recordedAudio = try recorder.start()
-            recordingDestination = destination
+            recordingTarget = target
             setState(.recording)
-            if case .external(let target) = destination { FocusedElement.prepare(target) }
+            FocusedElement.prepare(target)
             if recorder.replacedChosenMicrophone {
                 statusBar.showDictationNotice("Your chosen microphone isn’t available — using the system default.")
             }
         } catch {
             let reason = "Couldn’t start recording: \(error.localizedDescription)"
             NSLog("splashaudio: \(reason)")
-            reportDictationResult(.error(reason), destination: destination)
+            reportDictationResult(.error(reason))
             statusBar.showDictationNotice(reason)
         }
     }
 
     private func cancelRecording() {
-        guard state == .recording, let destination = recordingDestination else { return }
+        guard state == .recording else { return }
         recordedAudio = nil
         if let url = recorder.stop()?.audioURL { try? FileManager.default.removeItem(at: url) }
-        if destination == .setup { practiceDetail = nil }
-        reportDictationResult(.idle, destination: destination)
+        reportDictationResult(.idle)
         statusBar.showDictationNotice("Dictation cancelled")
     }
 
     private func finishRecording() {
-        guard state == .recording, let destination = recordingDestination else { return }
+        guard state == .recording, let target = recordingTarget else { return }
         dictationHotkey.recordingEnded()
         let recordedAudio = self.recordedAudio
         self.recordedAudio = nil
         guard let recording = recorder.stop() else {
-            reportDictationResult(.error("Recording ended unexpectedly — try again"), destination: destination)
+            reportDictationResult(.error("Recording ended unexpectedly — try again"))
             return
         }
-        if destination == .setup { practiceDetail = "Transcribing…" }
         setState(.transcribing)
         let waitsForModel = modelState != nil
         if waitsForModel {
@@ -525,62 +543,41 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 let text = try await finalText(from: recordedAudio, backup: recording.audioURL, model: model)
                 guard !Task.isCancelled else { return }
                 guard let text, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-                    reportDictationResult(.noSpeech, destination: destination)
+                    reportDictationResult(.noSpeech)
                     return
                 }
                 statusBar.lastDictation = text
-                switch destination {
-                case .setup:
-                    practiceTranscript = text
-                    practiceDetail = nil
-                    hasTriedDictation = true
-                    UserDefaults.standard.set(true, forKey: "HasPracticedDictation")
-                    reportDictationResult(.idle, destination: destination)
-                case .external(let target):
-                    let restoreID = UUID()
-                    let dispatched = await paster.deliver(text, to: target) {
-                        self.clipboardRestoreID = restoreID
+                let restoreID = UUID()
+                let dispatched = await paster.deliver(text, to: target) {
+                    self.clipboardRestoreID = restoreID
+                }
+                guard !Task.isCancelled else { return }
+                if dispatched {
+                    if clipboardRestoreID == restoreID {
+                        reportDictationResult(.idle)
                     }
-                    guard !Task.isCancelled else { return }
-                    if dispatched {
-                        if clipboardRestoreID == restoreID {
-                            reportDictationResult(.idle, destination: destination)
-                        }
-                    } else {
-                        refreshPermissions()
-                        let reason = accessibilityGranted
-                            ? "Couldn’t paste — your dictation is on the clipboard"
-                            : "Accessibility permission is required — your dictation is on the clipboard"
-                        reportDictationResult(.error(reason), destination: destination)
-                        statusBar.showDictationNotice(reason)
-                    }
+                } else {
+                    refreshPermissions()
+                    let reason = accessibilityGranted
+                        ? "Couldn’t paste — your dictation is on the clipboard"
+                        : "Accessibility permission is required — your dictation is on the clipboard"
+                    reportDictationResult(.error(reason))
+                    statusBar.showDictationNotice(reason)
                 }
             } catch {
                 guard !Task.isCancelled else { return }
                 NSLog("splashaudio: transcription failed: \(error)")
-                reportDictationResult(.error("Transcription failed — try again"), destination: destination)
+                reportDictationResult(.error("Transcription failed — try again"))
             }
         }
     }
 
-    private func reportDictationResult(_ result: AppState, destination: DictationDestination) {
+    private func reportDictationResult(_ result: AppState) {
         clipboardRestoreID = nil
         dictationHotkey.recordingEnded()
-        recordingDestination = nil
+        recordingTarget = nil
         finishingRecording = nil
-        if destination == .setup && result != .idle {
-            practiceDetail = result == .noSpeech ? "No speech detected — try again." : result.title
-        }
         setState(result)
-    }
-
-    private func discardPractice() {
-        guard state.discardsOnSetupClose(destination: recordingDestination) else { return }
-        recordedAudio = nil
-        finishingRecording?.cancel()
-        if let url = recorder.stop()?.audioURL { try? FileManager.default.removeItem(at: url) }
-        practiceDetail = nil
-        reportDictationResult(.idle, destination: .setup)
     }
 
     private func finalText(from recorded: StreamingBuffer?, backup: URL?, model: DictationModel) async throws -> String? {

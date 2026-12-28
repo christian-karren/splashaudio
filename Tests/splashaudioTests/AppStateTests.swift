@@ -3,70 +3,30 @@ import XCTest
 @testable import splashaudio
 
 final class AppStateTests: XCTestCase {
-    func testOnboardingShowsModelProgressIndependentlyOfPermissionSteps() {
-        let loading = OnboardingProgress(
-            state: .loading("Downloading model — 42%"),
-            microphoneStatus: .authorized, accessibilityGranted: false,
-            hotkeyRegistered: true, hasTriedDictation: false
-        )
-        XCTAssertTrue(loading.microphoneGranted)
-        XCTAssertFalse(loading.accessibilityGranted)
-        XCTAssertEqual(loading.model, .loading("Downloading model — 42%"))
-        XCTAssertTrue(loading.canTryDictation)
-
-        let modelReady = OnboardingProgress(
-            state: .idle, microphoneStatus: .authorized, accessibilityGranted: false,
-            hotkeyRegistered: true, hasTriedDictation: false
-        )
-        XCTAssertEqual(modelReady.model, .complete)
-        XCTAssertTrue(modelReady.canTryDictation)
-
-        let ready = OnboardingProgress(
-            state: .idle, microphoneStatus: .authorized, accessibilityGranted: true,
-            hotkeyRegistered: true, hasTriedDictation: false
-        )
-        XCTAssertTrue(ready.canTryDictation)
-
-        let failed = OnboardingProgress(
-            state: .modelFailed("Offline"), microphoneStatus: .authorized, accessibilityGranted: true,
-            hotkeyRegistered: true, hasTriedDictation: false
-        )
-        XCTAssertEqual(failed.model, .failed("Offline"))
-        XCTAssertFalse(failed.canTryDictation)
+    func testOnboardingOffersPermissionsBeforeTheTipAndDoesNotRepeatItOnNormalLaunch() {
+        XCTAssertEqual(OnboardingPresentation(permissionsGranted: false, hasSeenTip: false), .permissions)
+        XCTAssertEqual(OnboardingPresentation(permissionsGranted: false, hasSeenTip: true, reopened: true), .permissions)
+        XCTAssertEqual(OnboardingPresentation(permissionsGranted: true, hasSeenTip: false), .shortcutTip)
+        XCTAssertEqual(OnboardingPresentation(permissionsGranted: true, hasSeenTip: true), .none)
+        XCTAssertEqual(OnboardingPresentation(permissionsGranted: true, hasSeenTip: true, reopened: true), .shortcutTip)
     }
 
-    func testOnboardingShowsShortcutConflictAfterSuccessfulTrial() {
-        let blocked = OnboardingProgress(
-            state: .idle, microphoneStatus: .authorized, accessibilityGranted: true,
-            hotkeyRegistered: false, hasTriedDictation: true
-        )
-        XCTAssertTrue(blocked.trialComplete)
-        XCTAssertTrue(blocked.canTryDictation)
-        XCTAssertTrue(blocked.trialDetail.hasPrefix(AppState.hotkeyUnavailable.title))
-    }
-
-    func testKeySetupRoutesLocallyWithoutAccessibilityAndNeverFallsThroughToPaste() {
+    func testDictationRequiresAnExternalTargetAndBothPermissions() {
         XCTAssertEqual(AppState.idle.dictationStart(
-            setupIsKey: true, microphoneGranted: true, accessibilityGranted: false, externalTarget: nil
-        ), .available(.setup))
+            microphoneGranted: true, accessibilityGranted: true, externalTarget: 42
+        ), .available(42))
         XCTAssertEqual(AppState.idle.dictationStart(
-            setupIsKey: true, microphoneGranted: true, accessibilityGranted: true, externalTarget: 42
-        ), .available(.setup))
+            microphoneGranted: true, accessibilityGranted: false, externalTarget: 42
+        ), .blocked("Allow Accessibility in Talkbot Permissions to dictate into other apps."))
         XCTAssertEqual(AppState.idle.dictationStart(
-            setupIsKey: false, microphoneGranted: true, accessibilityGranted: true, externalTarget: 42
-        ), .available(.external(42)))
+            microphoneGranted: true, accessibilityGranted: true, externalTarget: nil
+        ), .blocked("Focus a text field in another app to dictate there."))
         XCTAssertEqual(AppState.idle.dictationStart(
-            setupIsKey: false, microphoneGranted: true, accessibilityGranted: false, externalTarget: 42
-        ), .blocked("Allow Accessibility in Talkbot Setup to dictate into other apps."))
-        XCTAssertEqual(AppState.idle.dictationStart(
-            setupIsKey: false, microphoneGranted: true, accessibilityGranted: true, externalTarget: nil
-        ), .blocked("Open Talkbot Setup to practice, or focus another app to dictate there."))
-        XCTAssertEqual(AppState.idle.dictationStart(
-            setupIsKey: true, microphoneGranted: false, accessibilityGranted: true, externalTarget: 42
-        ), .blocked("Allow Microphone access in Talkbot Setup to record."))
+            microphoneGranted: false, accessibilityGranted: true, externalTarget: 42
+        ), .blocked("Allow Microphone access in Talkbot Permissions to record."))
         for state in [AppState.modelFailed("Offline"), .recording, .transcribing] {
             XCTAssertEqual(state.dictationStart(
-                setupIsKey: true, microphoneGranted: true, accessibilityGranted: true, externalTarget: 42
+                microphoneGranted: true, accessibilityGranted: true, externalTarget: 42
             ), .blocked(state.title))
         }
     }
@@ -81,29 +41,20 @@ final class AppStateTests: XCTestCase {
         }
 
         XCTAssertFalse(registration.attempt(register))
-        XCTAssertEqual(AppState.idle.resolvingSetup(
+        XCTAssertEqual(AppState.idle.resolvingAvailability(
             accessibilityGranted: true, microphoneGranted: true, hotkeyRegistered: registration.isRegistered
         ), .hotkeyUnavailable)
 
         shortcutAvailable = true
         XCTAssertTrue(registration.attempt(register))
-        XCTAssertEqual(AppState.idle.resolvingSetup(
+        XCTAssertEqual(AppState.idle.resolvingAvailability(
             accessibilityGranted: true, microphoneGranted: true, hotkeyRegistered: registration.isRegistered
         ), .idle)
         XCTAssertFalse(registration.attempt(register))
         XCTAssertEqual(attempts, 2)
     }
 
-    func testClosingSetupDiscardsOnlyActivePractice() {
-        for state in [AppState.recording, .transcribing] {
-            XCTAssertTrue(state.discardsOnSetupClose(destination: .setup))
-            XCTAssertFalse(state.discardsOnSetupClose(destination: .external(42)))
-            XCTAssertFalse(state.discardsOnSetupClose(destination: nil))
-        }
-        XCTAssertFalse(AppState.idle.discardsOnSetupClose(destination: .setup))
-    }
-
-    func testMenuBarAppearanceKeepsWarningsOnTheSplashGlyph() {
+    func testMenuBarAppearanceKeepsWarningsOnTheTalkbotGlyph() {
         for state in [AppState.modelFailed("Offline"), .needsAccessibility, .needsMicrophone, .hotkeyUnavailable, .error("Paste failed")] {
             XCTAssertEqual(state.menuBarAppearance, .warning)
         }
@@ -115,34 +66,100 @@ final class AppStateTests: XCTestCase {
     }
 
     @MainActor
-    func testWarningKeepsNativeMenuAttachedAndPutsSetupFirst() async throws {
+    func testWarningsKeepTheNativeMenuAndOfferRelevantActions() async throws {
         _ = NSApplication.shared
         let statusBar = StatusBarController()
         defer { NSStatusBar.system.removeStatusItem(statusBar.item) }
         let menu = try XCTUnwrap(statusBar.item.menu)
-        var openedSetup = false
-        statusBar.onShowSetup = { openedSetup = true }
+        var openedPermissions = false
+        var changedShortcut = false
+        statusBar.onShowPermissions = { openedPermissions = true }
+        statusBar.onChangeShortcut = { changedShortcut = true }
 
-        for (state, title) in [(AppState.needsAccessibility, "Finish Setup…"), (.hotkeyUnavailable, "Fix Shortcut…")] {
-            statusBar.setState(state)
-            await withCheckedContinuation { continuation in
-                DispatchQueue.main.async { continuation.resume() }
-            }
+        func present(_ state: AppState, needsPermissions: Bool = false) async {
+            statusBar.setState(state, needsPermissions: needsPermissions)
+            await withCheckedContinuation { continuation in DispatchQueue.main.async { continuation.resume() } }
             XCTAssertTrue(statusBar.item.menu === menu)
-            let first = try XCTUnwrap(menu.items.first)
-            XCTAssertFalse(first.isHidden)
-            XCTAssertEqual(first.title, title)
         }
-        menu.performActionForItem(at: 0)
-        XCTAssertTrue(openedSetup)
 
-        statusBar.setState(.idle)
-        await withCheckedContinuation { continuation in
-            DispatchQueue.main.async { continuation.resume() }
+        let permissions = try XCTUnwrap(menu.item(withTitle: "Permissions…"))
+        let fixShortcut = try XCTUnwrap(menu.item(withTitle: "Fix Shortcut…"))
+        let details = try XCTUnwrap(menu.item(withTitle: "Error Details…"))
+        let retry = try XCTUnwrap(menu.item(withTitle: "Retry Model Load"))
+
+        await present(.needsAccessibility, needsPermissions: true)
+        XCTAssertTrue(menu.items.first === permissions)
+        XCTAssertFalse(permissions.isHidden)
+        XCTAssertTrue(fixShortcut.isHidden)
+        menu.performActionForItem(at: menu.index(of: permissions))
+        XCTAssertTrue(openedPermissions)
+
+        await present(.hotkeyUnavailable)
+        XCTAssertTrue(permissions.isHidden)
+        XCTAssertFalse(fixShortcut.isHidden)
+        menu.performActionForItem(at: menu.index(of: fixShortcut))
+        XCTAssertTrue(changedShortcut)
+
+        await present(.modelFailed("Missing model"), needsPermissions: true)
+        XCTAssertFalse(details.isHidden)
+        XCTAssertFalse(retry.isHidden)
+        XCTAssertFalse(permissions.isHidden)
+
+        await present(.idle)
+        XCTAssertTrue(permissions.isHidden)
+        XCTAssertTrue(fixShortcut.isHidden)
+        XCTAssertTrue(details.isHidden)
+        XCTAssertTrue(retry.isHidden)
+    }
+
+    @MainActor
+    func testMenuOffersInstallEvenWhenPermissionsAreGranted() async throws {
+        _ = NSApplication.shared
+        for shouldOfferInstall in [true, false] {
+            let statusBar = StatusBarController(showInstallInApplications: shouldOfferInstall)
+            defer { NSStatusBar.system.removeStatusItem(statusBar.item) }
+            var installRequested = false
+            statusBar.onInstall = { installRequested = true }
+            statusBar.setState(.idle, needsPermissions: false)
+            await withCheckedContinuation { continuation in DispatchQueue.main.async { continuation.resume() } }
+
+            let menu = try XCTUnwrap(statusBar.item.menu)
+            let permissions = try XCTUnwrap(menu.item(withTitle: "Permissions…"))
+            let install = try XCTUnwrap(menu.item(withTitle: "Install in Applications…"))
+            XCTAssertTrue(permissions.isHidden)
+            XCTAssertEqual(install.isHidden, !shouldOfferInstall)
+            if shouldOfferInstall {
+                menu.performActionForItem(at: menu.index(of: install))
+                XCTAssertTrue(installRequested)
+            }
         }
-        XCTAssertTrue(statusBar.item.menu === menu)
-        XCTAssertTrue(try XCTUnwrap(menu.items.first).isHidden)
-        XCTAssertFalse(try XCTUnwrap(menu.item(withTitle: "Show Setup…")).isHidden)
+    }
+
+    @MainActor
+    func testShortcutTipUpdatesReadinessAndTheDisplayedShortcut() {
+        _ = NSApplication.shared
+        let tip = TipContentController(target: NSApp, dismiss: #selector(NSApplication.terminate(_:)))
+        func visibleLabels(in view: NSView) -> [String] {
+            guard !view.isHidden else { return [] }
+            if let field = view as? NSTextField { return [field.stringValue] }
+            return view.subviews.flatMap { visibleLabels(in: $0) }
+        }
+
+        tip.update(shortcut: .standard, isModelReady: false)
+        let loading = visibleLabels(in: tip.view)
+        XCTAssertTrue(loading.contains("Preparing Talkbot…"))
+        XCTAssertFalse(loading.contains("Talkbot is ready"))
+        XCTAssertTrue(loading.contains { $0.contains("Your words will appear") })
+        XCTAssertEqual(loading.filter { $0 == ";" }.count, 2)
+        XCTAssertTrue(loading.contains("Tap again to stop."))
+
+        let chosen = Shortcut(keyCode: 96, modifiers: 0, key: "F5")
+        tip.update(shortcut: chosen, isModelReady: true)
+        let ready = visibleLabels(in: tip.view)
+        XCTAssertTrue(ready.contains("Talkbot is ready"))
+        XCTAssertFalse(ready.contains { $0.contains("Your words will appear") })
+        XCTAssertFalse(ready.contains(";"))
+        XCTAssertEqual(ready.filter { $0 == "F5" }.count, 2)
     }
 
     func testModelProgressDistinguishesDownloadFromLoading() {
@@ -159,7 +176,7 @@ final class AppStateTests: XCTestCase {
             (true, true, true, .idle),
         ]
         for (accessibility, microphone, hotkey, expected) in cases {
-            let state = AppState.idle.resolvingSetup(
+            let state = AppState.idle.resolvingAvailability(
                 accessibilityGranted: accessibility,
                 microphoneGranted: microphone,
                 hotkeyRegistered: hotkey
@@ -173,12 +190,12 @@ final class AppStateTests: XCTestCase {
         let loading = AppState.loading("Downloading model — 42%")
         func start(_ state: AppState, model: AppState?, microphone: Bool = true) -> DictationStart {
             state.dictationStart(
-                modelState: model, setupIsKey: false, microphoneGranted: microphone,
+                modelState: model, microphoneGranted: microphone,
                 accessibilityGranted: true, externalTarget: 42
             )
         }
-        XCTAssertEqual(start(.idle, model: loading), .available(.external(42)))
-        XCTAssertEqual(start(.error("Paste failed"), model: loading), .available(.external(42)))
+        XCTAssertEqual(start(.idle, model: loading), .available(42))
+        XCTAssertEqual(start(.error("Paste failed"), model: loading), .available(42))
         XCTAssertFalse(start(.idle, model: loading, microphone: false).canStart)
         XCTAssertEqual(start(.idle, model: .modelFailed("Offline")), .blocked(AppState.modelFailed("Offline").title))
         XCTAssertEqual(start(.transcribing, model: loading), .blocked(AppState.transcribing.title))
@@ -193,19 +210,11 @@ final class AppStateTests: XCTestCase {
         XCTAssertEqual(AppState.transcribing.presented(whileModelIs: failed), failed)
         XCTAssertEqual(AppState.transcribing.presented(whileModelIs: nil), .transcribing)
 
-        var progress = OnboardingProgress(
-            state: .transcribing, modelState: failed, microphoneStatus: .authorized,
-            accessibilityGranted: true, hotkeyRegistered: true, hasTriedDictation: false
-        )
-        XCTAssertEqual(progress.model, .failed("Offline"))
-        XCTAssertFalse(progress.canTryDictation)
-        progress.modelState = loading
-        XCTAssertFalse(progress.canTryDictation)
     }
 
-    func testSetupWarningsDoNotHideModelProgressOrFailure() {
+    func testAvailabilityWarningsDoNotHideModelProgressOrFailure() {
         for original in [AppState.loading("Preparing model…"), .modelFailed("Network unavailable"), .recording, .transcribing] {
-            let state = original.resolvingSetup(
+            let state = original.resolvingAvailability(
                 accessibilityGranted: false,
                 microphoneGranted: false,
                 hotkeyRegistered: false

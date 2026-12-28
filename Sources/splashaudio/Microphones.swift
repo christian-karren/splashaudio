@@ -18,6 +18,14 @@ enum Microphones {
         defaults.set(microphone?.name, forKey: "MicrophoneName")
     }
 
+    static var hasDefaultInput: Bool {
+        var address = address(kAudioHardwarePropertyDefaultInputDevice)
+        var device = AudioDeviceID(kAudioObjectUnknown)
+        var size = UInt32(MemoryLayout<AudioDeviceID>.size)
+        return AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &address, 0, nil, &size, &device) == noErr
+            && device != kAudioObjectUnknown
+    }
+
     static func available() -> [Microphone] {
         var address = address(kAudioHardwarePropertyDevices)
         let system = AudioObjectID(kAudioObjectSystemObject)

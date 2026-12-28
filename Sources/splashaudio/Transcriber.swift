@@ -1,7 +1,19 @@
+import CoreML
 import FluidAudio
 import Foundation
 
 actor Transcriber {
+    enum ModelSource: Equatable {
+        case bundled(URL)
+        case applicationSupport
+
+        static func current(bundleURL: URL, resourceURL: URL?) -> Self {
+            guard bundleURL.pathExtension == "app" else { return .applicationSupport }
+            return .bundled((resourceURL ?? bundleURL.appendingPathComponent("Contents/Resources"))
+                .appendingPathComponent("Models", isDirectory: true))
+        }
+    }
+
     enum ModelProgress {
         case downloading(percent: Int)
         case loading
@@ -39,13 +51,22 @@ actor Transcriber {
         }
     }
 
-    func loadModel(onProgress: @escaping @Sendable (ModelProgress) -> Void = { _ in }) async throws {
-        let support = try FileManager.default.url(
-            for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true
-        )
-        let models = support.appendingPathComponent("Splash Audio/Models", isDirectory: true)
+    func loadModel(
+        from source: ModelSource = ModelSource.current(bundleURL: Bundle.main.bundleURL, resourceURL: Bundle.main.resourceURL),
+        onProgress: @escaping @Sendable (ModelProgress) -> Void = { _ in }
+    ) async throws {
         let start = ContinuousClock.now
-        model = try await DictationModel(directory: models) { onProgress(ModelProgress($0)) }
+        switch source {
+        case .bundled(let directory):
+            onProgress(.loading)
+            model = try await DictationModel(bundledAt: directory)
+        case .applicationSupport:
+            let support = try FileManager.default.url(
+                for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true
+            )
+            let models = support.appendingPathComponent("Splash Audio/Models", isDirectory: true)
+            model = try await DictationModel(downloadTo: models) { onProgress(ModelProgress($0)) }
+        }
         NSLog("splashaudio: speech model ready after \(start.duration(to: .now))")
     }
 }
@@ -55,13 +76,34 @@ actor DictationModel {
     private let speechRecognizer = AsrManager()
     private let voiceDetector: VadManager
 
-    fileprivate init(directory: URL, progress: @escaping ProgressHandler) async throws {
+    fileprivate init(bundledAt directory: URL) async throws {
+        async let vad = Self.loadBundledVAD(at: directory)
+        let models = try AsrModels.loadLocal(
+            from: directory.appendingPathComponent("parakeet-tdt-0.6b-v2", isDirectory: true), version: .v2
+        )
+        try await speechRecognizer.loadModels(models)
+        voiceDetector = try await vad
+        try await warmUp()
+    }
+
+    fileprivate init(downloadTo directory: URL, progress: @escaping ProgressHandler) async throws {
         let models = try await AsrModels.downloadAndLoad(
             to: directory.appendingPathComponent("parakeet-tdt-0.6b-v2", isDirectory: true),
             version: .v2, progressHandler: progress
         )
         try await speechRecognizer.loadModels(models)
         voiceDetector = try await VadManager(modelDirectory: directory.deletingLastPathComponent())
+        try await warmUp()
+    }
+
+    private static func loadBundledVAD(at directory: URL) throws -> VadManager {
+        let configuration = MLModelConfiguration()
+        configuration.computeUnits = VadConfig.default.computeUnits
+        let url = directory.appendingPathComponent(ModelNames.VAD.sileroVadFile, isDirectory: true)
+        return try VadManager(vadModel: MLModel(contentsOf: url, configuration: configuration))
+    }
+
+    private func warmUp() async throws {
         // The first inference is much slower than the rest; spend it before the user is waiting.
         _ = try await recognize([Float](repeating: 0, count: Self.minimumSamples))
     }

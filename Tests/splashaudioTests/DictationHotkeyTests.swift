@@ -70,9 +70,10 @@ final class DictationHotkeyTests: XCTestCase {
         XCTAssertEqual(hotkey.press(at: 2, canStart: true), .start)
     }
 
-    func testButtonAndHotkeyCanStopTheSameRecordingWithoutADuplicateRelease() {
+    func testStoppingHandsFreeDoesNotCauseADuplicateRelease() {
         var hotkey = DictationHotkey()
-        hotkey.startedWithButton()
+        XCTAssertEqual(hotkey.press(at: 0, canStart: true), .start)
+        XCTAssertNil(hotkey.release(at: 0.1))
         XCTAssertEqual(hotkey.press(at: 1, canStart: false), .stop)
         hotkey.recordingEnded()
         XCTAssertNil(hotkey.release(at: 1.4))

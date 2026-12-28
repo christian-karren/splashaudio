@@ -1,12 +1,7 @@
 import AppKit
 
-enum DictationDestination: Equatable {
-    case setup
-    case external(pid_t)
-}
-
 enum DictationStart: Equatable {
-    case available(DictationDestination)
+    case available(pid_t)
     case blocked(String)
 
     var canStart: Bool {
@@ -30,10 +25,10 @@ enum AppState: Equatable {
     var title: String {
         switch self {
         case .loading(let label), .error(let label): return label
-        case .modelFailed: return "Model setup failed — see Error Details and retry"
+        case .modelFailed: return "Couldn’t load the speech model"
         case .needsAccessibility: return "Needs Accessibility permission"
         case .needsMicrophone: return "Needs Microphone permission"
-        case .hotkeyUnavailable: return "\(Shortcut.current.label) is in use — free it in the other app, then click Try Again in Setup."
+        case .hotkeyUnavailable: return "\(Shortcut.current.label) is in use — change shortcuts or free it in the other app."
         case .idle: return "Ready — \(Shortcut.current.label) to dictate"
         case .recording: return "Recording — release or tap \(Shortcut.current.label) to stop, Esc to cancel"
         case .transcribing: return "Transcribing…"
@@ -66,26 +61,21 @@ enum AppState: Equatable {
 
     func dictationStart(
         modelState: AppState? = nil,
-        setupIsKey: Bool, microphoneGranted: Bool, accessibilityGranted: Bool, externalTarget: pid_t?
+        microphoneGranted: Bool, accessibilityGranted: Bool, externalTarget: pid_t?
     ) -> DictationStart {
         let shown = presented(whileModelIs: modelState)
         let busy = self == .recording || self == .transcribing
         guard !busy, shown.acceptsDictation else { return .blocked(busy ? title : shown.title) }
         guard microphoneGranted else {
-            return .blocked("Allow Microphone access in Talkbot Setup to record.")
+            return .blocked("Allow Microphone access in Talkbot Permissions to record.")
         }
-        if setupIsKey { return .available(.setup) }
         guard accessibilityGranted else {
-            return .blocked("Allow Accessibility in Talkbot Setup to dictate into other apps.")
+            return .blocked("Allow Accessibility in Talkbot Permissions to dictate into other apps.")
         }
         guard let externalTarget else {
-            return .blocked("Open Talkbot Setup to practice, or focus another app to dictate there.")
+            return .blocked("Focus a text field in another app to dictate there.")
         }
-        return .available(.external(externalTarget))
-    }
-
-    func discardsOnSetupClose(destination: DictationDestination?) -> Bool {
-        destination == .setup && (self == .recording || self == .transcribing)
+        return .available(externalTarget)
     }
 
     var menuBarAppearance: MenuBarAppearance {
@@ -98,7 +88,7 @@ enum AppState: Equatable {
         }
     }
 
-    func resolvingSetup(accessibilityGranted: Bool, microphoneGranted: Bool, hotkeyRegistered: Bool) -> Self {
+    func resolvingAvailability(accessibilityGranted: Bool, microphoneGranted: Bool, hotkeyRegistered: Bool) -> Self {
         guard canStartRecording else { return self }
         if !microphoneGranted { return .needsMicrophone }
         if !accessibilityGranted { return .needsAccessibility }
@@ -113,9 +103,8 @@ enum MenuBarAppearance {
 
 final class StatusBarController: NSObject, NSMenuDelegate {
     var onQuit: (() -> Void)?
-    var onShowSetup: (() -> Void)?
-    var onOpenAccessibilitySettings: (() -> Void)?
-    var onOpenMicrophoneSettings: (() -> Void)?
+    var onShowPermissions: (() -> Void)?
+    var onInstall: (() -> Void)?
     var onRetryModel: (() -> Void)?
     var onCopyLastDictation: ((String) -> Void)?
     var onChangeShortcut: (() -> Void)?
@@ -129,26 +118,25 @@ final class StatusBarController: NSObject, NSMenuDelegate {
     private let warningBadge = WarningBadge()
     private var dictationNotice: NSPanel?
     private var hideDictationNotice: DispatchWorkItem?
-    private lazy var splashGlyph = Self.makeSplashGlyph()
+    private lazy var talkbotGlyph = Self.makeTalkbotGlyph()
+    private lazy var recordingGlyph = NSImage(systemSymbolName: "mic.fill", accessibilityDescription: nil)?
+        .withSymbolConfiguration(.init(pointSize: 14, weight: .medium).applying(.init(paletteColors: [.systemRed])))
     private let statusMenuItem = NSMenuItem(title: "Starting…", action: nil, keyEquivalent: "")
-    private let finishSetupMenuItem = NSMenuItem(
-        title: "Finish Setup…", action: #selector(handleShowSetup), keyEquivalent: ""
+    private let permissionsMenuItem = NSMenuItem(
+        title: "Permissions…", action: #selector(handleShowPermissions), keyEquivalent: ""
     )
-    private let showSetupMenuItem = NSMenuItem(
-        title: "Show Setup…", action: #selector(handleShowSetup), keyEquivalent: ""
+    private let installMenuItem = NSMenuItem(
+        title: "Install in Applications…", action: #selector(handleInstall), keyEquivalent: ""
     )
-    private let accessibilityMenuItem = NSMenuItem(
-        title: "Open Accessibility Settings…",
-        action: #selector(handleOpenAccessibility),
-        keyEquivalent: ""
+    private let fixShortcutMenuItem = NSMenuItem(
+        title: "Fix Shortcut…", action: #selector(handleChangeShortcut), keyEquivalent: ""
     )
-    private let microphoneMenuItem = NSMenuItem(
-        title: "Open Microphone Settings…",
-        action: #selector(handleOpenMicrophone),
-        keyEquivalent: ""
+    private let modelDetailsMenuItem = NSMenuItem(
+        title: "Error Details…", action: #selector(handleModelDetails), keyEquivalent: ""
     )
+    private var modelFailureDetail: String?
     private let retryModelMenuItem = NSMenuItem(
-        title: "Retry Model Setup",
+        title: "Retry Model Load",
         action: #selector(handleRetryModel),
         keyEquivalent: ""
     )
@@ -165,7 +153,7 @@ final class StatusBarController: NSObject, NSMenuDelegate {
         title: "Launch at Login", action: #selector(handleLaunchAtLogin), keyEquivalent: ""
     )
 
-    override init() {
+    init(showInstallInApplications: Bool = false) {
         item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         if let button = item.button {
             warningBadge.isHidden = true
@@ -179,31 +167,30 @@ final class StatusBarController: NSObject, NSMenuDelegate {
             ])
         }
         super.init()
+        installMenuItem.isHidden = !showInstallInApplications
         configureMenu()
         setState(.loading("Starting…"))
     }
 
-    func setState(_ state: AppState, showAccessibilitySettings: Bool = false, showMicrophoneSettings: Bool = false) {
+    func setState(_ state: AppState, needsPermissions: Bool = false) {
         DispatchQueue.main.async { [self] in
             guard let button = item.button else { return }
             let appearance = state.menuBarAppearance
             hotkeyMenuItem.title = "Hotkey: \(Shortcut.current.label)"
-            button.contentTintColor = appearance == .recording ? .systemRed : nil
             warningBadge.isHidden = appearance != .warning
-            finishSetupMenuItem.isHidden = appearance != .warning
-            finishSetupMenuItem.title = state == .hotkeyUnavailable ? "Fix Shortcut…" : "Finish Setup…"
-            showSetupMenuItem.isHidden = appearance == .warning
+            permissionsMenuItem.isHidden = !needsPermissions
+            fixShortcutMenuItem.isHidden = state != .hotkeyUnavailable
+            changeShortcutMenuItem.isHidden = state == .hotkeyUnavailable
             button.setAccessibilityLabel("Talkbot: \(state.title)")
-            accessibilityMenuItem.isHidden = !showAccessibilitySettings
-            microphoneMenuItem.isHidden = !showMicrophoneSettings
-            retryModelMenuItem.isHidden = state.modelFailureDetail == nil
+            modelFailureDetail = state.modelFailureDetail
+            modelDetailsMenuItem.isHidden = modelFailureDetail == nil
+            retryModelMenuItem.isHidden = modelFailureDetail == nil
             statusMenuItem.title = state.title
 
             switch appearance {
             case .loading: button.image = symbol("hourglass")
-            case .ready, .warning: button.image = splashGlyph
-            case .recording:
-                button.image = symbol("mic.fill")
+            case .ready, .warning: button.image = talkbotGlyph
+            case .recording: button.image = recordingGlyph
             case .transcribing: button.image = symbol("waveform.badge.magnifyingglass")
             }
         }
@@ -250,13 +237,15 @@ final class StatusBarController: NSObject, NSMenuDelegate {
     }
 
     private func configureMenu() {
-        finishSetupMenuItem.target = self
-        finishSetupMenuItem.isHidden = true
-        menu.addItem(finishSetupMenuItem)
+        for actionItem in [permissionsMenuItem, fixShortcutMenuItem] {
+            actionItem.target = self
+            actionItem.isHidden = true
+            menu.addItem(actionItem)
+        }
         menu.addItem(statusMenuItem)
         menu.addItem(.separator())
 
-        for actionItem in [microphoneMenuItem, accessibilityMenuItem, retryModelMenuItem] {
+        for actionItem in [modelDetailsMenuItem, retryModelMenuItem] {
             actionItem.target = self
             actionItem.isHidden = true
             menu.addItem(actionItem)
@@ -276,12 +265,12 @@ final class StatusBarController: NSObject, NSMenuDelegate {
         menu.addItem(chooseMicrophoneMenuItem)
         launchAtLoginMenuItem.target = self
         menu.addItem(launchAtLoginMenuItem)
+        installMenuItem.target = self
+        menu.addItem(installMenuItem)
         menu.delegate = self
 
         menu.addItem(.separator())
 
-        showSetupMenuItem.target = self
-        menu.addItem(showSetupMenuItem)
         let quit = NSMenuItem(title: "Quit Talkbot", action: #selector(handleQuit), keyEquivalent: "q")
         quit.target = self
         menu.addItem(quit)
@@ -336,33 +325,24 @@ final class StatusBarController: NSObject, NSMenuDelegate {
         return image
     }
 
-    private static func makeSplashGlyph() -> NSImage {
+    private static func makeTalkbotGlyph() -> NSImage {
         let image = NSImage(size: NSSize(width: 18, height: 18), flipped: false) { _ in
             NSColor.black.setFill()
-            NSColor.black.setStroke()
-            let mic = NSBezierPath(roundedRect: NSRect(x: 6.25, y: 7.5, width: 5.5, height: 9.5), xRadius: 2.75, yRadius: 2.75)
-            mic.windingRule = .evenOdd
-            for y in [10.0, 11.7, 13.4] {
-                mic.appendRoundedRect(NSRect(x: 7.2, y: y, width: 3.6, height: 0.8), xRadius: 0.4, yRadius: 0.4)
+            let head = NSBezierPath(roundedRect: NSRect(x: 2.5, y: 2.5, width: 13, height: 11),
+                                    xRadius: 2.5, yRadius: 2.5)
+            head.windingRule = .evenOdd
+            for x in [5.0, 10.5] {
+                head.appendOval(in: NSRect(x: x, y: 8, width: 2.5, height: 2.5))
             }
-            mic.fill()
-
-            let lines = NSBezierPath()
-            lines.lineWidth = 1.25
-            lines.lineCapStyle = .round
-            lines.move(to: NSPoint(x: 4.25, y: 11))
-            lines.line(to: NSPoint(x: 4.25, y: 9.5))
-            lines.curve(to: NSPoint(x: 9, y: 5.25), controlPoint1: NSPoint(x: 4.25, y: 7), controlPoint2: NSPoint(x: 6.5, y: 5.25))
-            lines.curve(to: NSPoint(x: 13.75, y: 9.5), controlPoint1: NSPoint(x: 11.5, y: 5.25), controlPoint2: NSPoint(x: 13.75, y: 7))
-            lines.line(to: NSPoint(x: 13.75, y: 11))
-            lines.move(to: NSPoint(x: 9, y: 5.25))
-            lines.line(to: NSPoint(x: 9, y: 3.55))
-            for offset in [0.0, -2.25] {
-                lines.move(to: NSPoint(x: 1, y: 4.6 + offset))
-                lines.curve(to: NSPoint(x: 8, y: 3.5 + offset), controlPoint1: NSPoint(x: 3.5, y: 6.3 + offset), controlPoint2: NSPoint(x: 5.3, y: 3 + offset))
-                lines.curve(to: NSPoint(x: 17, y: 6 + offset), controlPoint1: NSPoint(x: 11.5, y: 3.6 + offset), controlPoint2: NSPoint(x: 14.1, y: 8.1 + offset))
+            head.appendRoundedRect(NSRect(x: 5.5, y: 4.75, width: 7, height: 1.75), xRadius: 0.75, yRadius: 0.75)
+            head.fill()
+            NSBezierPath(roundedRect: NSRect(x: 8.25, y: 13, width: 1.5, height: 3),
+                         xRadius: 0.5, yRadius: 0.5).fill()
+            NSBezierPath(ovalIn: NSRect(x: 7.5, y: 15, width: 3, height: 3)).fill()
+            for x in [0.5, 16.5] {
+                NSBezierPath(roundedRect: NSRect(x: x, y: 6, width: 1, height: 4),
+                             xRadius: 0.5, yRadius: 0.5).fill()
             }
-            lines.stroke()
             return true
         }
         image.isTemplate = true
@@ -373,16 +353,21 @@ final class StatusBarController: NSObject, NSMenuDelegate {
         onQuit?()
     }
 
-    @objc private func handleShowSetup() {
-        onShowSetup?()
+    @objc private func handleShowPermissions() {
+        onShowPermissions?()
     }
 
-    @objc private func handleOpenAccessibility() {
-        onOpenAccessibilitySettings?()
+    @objc private func handleInstall() {
+        onInstall?()
     }
 
-    @objc private func handleOpenMicrophone() {
-        onOpenMicrophoneSettings?()
+    @objc private func handleModelDetails() {
+        guard let modelFailureDetail else { return }
+        let alert = NSAlert()
+        alert.messageText = "Couldn’t load the speech model"
+        alert.informativeText = modelFailureDetail
+        NSApp.activate()
+        alert.runModal()
     }
 
     @objc private func handleRetryModel() {

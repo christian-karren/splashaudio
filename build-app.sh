@@ -9,6 +9,10 @@ APP_NAME="splashaudio"
 BUNDLE="Talkbot.app"
 BUILD_CFG="release"
 BIN_PATH=".build/universal/${APP_NAME}"
+MODEL_CACHE=".build/bundled-models"
+
+echo "==> Preparing bundled speech models…"
+bash fetch-models.sh "${MODEL_CACHE}"
 
 echo "==> Compiling (${BUILD_CFG}, universal)…"
 # One architecture at a time: a combined build fails to link FluidAudio's binary dependency.
@@ -33,6 +37,7 @@ cp Info.plist "${BUNDLE}/Contents/Info.plist"
 cp AppIcon.icns "${BUNDLE}/Contents/Resources/"
 cp .build/checkouts/FluidAudio/LICENSE "${BUNDLE}/Contents/Resources/FluidAudio-LICENSE.txt"
 cp ModelNotices.txt "${BUNDLE}/Contents/Resources/"
+cp -R "${MODEL_CACHE}" "${BUNDLE}/Contents/Resources/Models"
 
 # Bundle any package resources that landed next to the binary.
 shopt -s nullglob
@@ -61,9 +66,7 @@ echo "Built: $(pwd)/${BUNDLE}"
 echo ""
 echo "Next steps:"
 echo "  1. mv \"${BUNDLE}\" /Applications/"
-echo "  2. Open \"/Applications/${BUNDLE}\" and follow the setup window."
+echo "  2. Open \"/Applications/${BUNDLE}\" and grant any missing permissions."
 echo "     If macOS blocks this build, check Privacy & Security for Open Anyway."
 echo "     If macOS doesn't offer Open Anyway, stop and contact the build provider."
-echo "  3. System Settings → Privacy & Security → Accessibility → add Talkbot."
-echo "  4. Allow Microphone access from the setup window when prompted."
-echo "  5. Press ⌘⇧; anywhere to dictate."
+echo "  3. Hold ⌘⇧; in another app to dictate."

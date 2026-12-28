@@ -23,6 +23,13 @@ final class AudioRecorder {
                 NSLog("splashaudio: couldn't record from the chosen microphone: \(error)")
             }
         }
+        guard Microphones.hasDefaultInput else {
+            throw NSError(
+                domain: "splashaudio.AudioRecorder",
+                code: 2,
+                userInfo: [NSLocalizedDescriptionKey: "No microphone is available."]
+            )
+        }
         do {
             return try startLive(device: nil)
         } catch {
