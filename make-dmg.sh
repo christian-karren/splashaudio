@@ -18,16 +18,16 @@ identity="${SPLASHAUDIO_SIGNING_IDENTITY:--}"
 notary_args=()
 if [[ -n "${NOTARYTOOL_KEYCHAIN_PROFILE:-}" ]]; then
     notary_args=(--keychain-profile "${NOTARYTOOL_KEYCHAIN_PROFILE}")
-elif [[ -n "${APPLE_ID:-}${APPLE_TEAM_ID:-}${APPLE_APP_SPECIFIC_PASSWORD:-}" ]]; then
-    : "${APPLE_ID:?Set APPLE_ID for Apple ID notarization}"
-    : "${APPLE_TEAM_ID:?Set APPLE_TEAM_ID for Apple ID notarization}"
-    : "${APPLE_APP_SPECIFIC_PASSWORD:?Set APPLE_APP_SPECIFIC_PASSWORD for Apple ID notarization}"
-    notary_args=(--apple-id "${APPLE_ID}" --team-id "${APPLE_TEAM_ID}" --password "${APPLE_APP_SPECIFIC_PASSWORD}")
 elif [[ -n "${APP_STORE_CONNECT_API_KEY_PATH:-}${APP_STORE_CONNECT_API_KEY_ID:-}${APP_STORE_CONNECT_API_ISSUER_ID:-}" ]]; then
     : "${APP_STORE_CONNECT_API_KEY_PATH:?Set APP_STORE_CONNECT_API_KEY_PATH for API key notarization}"
     : "${APP_STORE_CONNECT_API_KEY_ID:?Set APP_STORE_CONNECT_API_KEY_ID for API key notarization}"
     : "${APP_STORE_CONNECT_API_ISSUER_ID:?Set APP_STORE_CONNECT_API_ISSUER_ID for API key notarization}"
     notary_args=(--key "${APP_STORE_CONNECT_API_KEY_PATH}" --key-id "${APP_STORE_CONNECT_API_KEY_ID}" --issuer "${APP_STORE_CONNECT_API_ISSUER_ID}")
+elif [[ -n "${APPLE_ID:-}${APPLE_TEAM_ID:-}${APPLE_APP_SPECIFIC_PASSWORD:-}" ]]; then
+    : "${APPLE_ID:?Set APPLE_ID for Apple ID notarization}"
+    : "${APPLE_TEAM_ID:?Set APPLE_TEAM_ID for Apple ID notarization}"
+    : "${APPLE_APP_SPECIFIC_PASSWORD:?Set APPLE_APP_SPECIFIC_PASSWORD for Apple ID notarization}"
+    notary_args=(--apple-id "${APPLE_ID}" --team-id "${APPLE_TEAM_ID}" --password "${APPLE_APP_SPECIFIC_PASSWORD}")
 fi
 if [[ -n "${notary_args[0]:-}" && "${identity}" == "-" ]]; then
     echo "Set SPLASHAUDIO_SIGNING_IDENTITY to a Developer ID Application identity for notarization." >&2
