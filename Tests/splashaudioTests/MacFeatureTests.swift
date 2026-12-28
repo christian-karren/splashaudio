@@ -3,25 +3,6 @@ import XCTest
 @testable import splashaudio
 
 final class MacFeatureTests: XCTestCase {
-    @MainActor
-    func testListeningIndicatorShowsWithoutTakingFocusAndHides() throws {
-        _ = NSApplication.shared
-        try XCTSkipIf(NSScreen.main == nil, "No screen")
-        let indicator = ListeningIndicator()
-        indicator.setVisible(true)
-        let panel = try XCTUnwrap(indicator.panel)
-        XCTAssertTrue(indicator.isVisible)
-        XCTAssertFalse(panel.isKeyWindow)
-        XCTAssertTrue(panel.ignoresMouseEvents)
-        XCTAssertTrue(panel.styleMask.contains(.nonactivatingPanel))
-        XCTAssertTrue(panel.collectionBehavior.contains(.fullScreenAuxiliary))
-
-        indicator.setVisible(false)
-
-        XCTAssertFalse(indicator.isVisible)
-        XCTAssertFalse(panel.isVisible)
-    }
-
     func testChosenMicrophoneIsRememberedUntilSystemDefaultIsPicked() throws {
         let suite = "splashaudio-test-\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))

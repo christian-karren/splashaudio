@@ -15,6 +15,7 @@ enum AppState: Equatable {
     case modelFailed(String)
     case needsAccessibility
     case needsMicrophone
+    case needsInputMonitoring
     case hotkeyUnavailable
     case idle
     case recording
@@ -28,9 +29,10 @@ enum AppState: Equatable {
         case .modelFailed: return "Couldn’t load the speech model"
         case .needsAccessibility: return "Needs Accessibility permission"
         case .needsMicrophone: return "Needs Microphone permission"
+        case .needsInputMonitoring: return "Needs Input Monitoring permission to detect Option"
         case .hotkeyUnavailable: return "\(Shortcut.current.label) is in use — change shortcuts or free it in the other app."
         case .idle: return "Ready — \(Shortcut.current.label) to dictate"
-        case .recording: return "Recording — release or tap \(Shortcut.current.label) to stop, Esc to cancel"
+        case .recording: return "Recording — tap \(Shortcut.current.label) to stop, Esc to cancel"
         case .transcribing: return "Transcribing…"
         case .noSpeech: return "No speech detected — \(Shortcut.current.label) to try again"
         }
@@ -81,17 +83,20 @@ enum AppState: Equatable {
     var menuBarAppearance: MenuBarAppearance {
         switch self {
         case .loading: return .loading
-        case .modelFailed, .needsAccessibility, .needsMicrophone, .hotkeyUnavailable, .error: return .warning
+        case .modelFailed, .needsAccessibility, .needsMicrophone, .needsInputMonitoring, .hotkeyUnavailable, .error: return .warning
         case .idle, .noSpeech: return .ready
         case .recording: return .recording
         case .transcribing: return .transcribing
         }
     }
 
-    func resolvingAvailability(accessibilityGranted: Bool, microphoneGranted: Bool, hotkeyRegistered: Bool) -> Self {
+    func resolvingAvailability(
+        accessibilityGranted: Bool, microphoneGranted: Bool, inputMonitoringGranted: Bool = true, hotkeyRegistered: Bool
+    ) -> Self {
         guard canStartRecording else { return self }
         if !microphoneGranted { return .needsMicrophone }
         if !accessibilityGranted { return .needsAccessibility }
+        if !inputMonitoringGranted { return .needsInputMonitoring }
         if !hotkeyRegistered { return .hotkeyUnavailable }
         return self
     }
@@ -118,9 +123,8 @@ final class StatusBarController: NSObject, NSMenuDelegate {
     private let warningBadge = WarningBadge()
     private var dictationNotice: NSPanel?
     private var hideDictationNotice: DispatchWorkItem?
-    private lazy var talkbotGlyph = Self.makeTalkbotGlyph()
-    private lazy var recordingGlyph = NSImage(systemSymbolName: "mic.fill", accessibilityDescription: nil)?
-        .withSymbolConfiguration(.init(pointSize: 14, weight: .medium).applying(.init(paletteColors: [.systemRed])))
+    private lazy var idleGlyph = Self.makeMascotGlyph(withSoundWave: false)
+    private lazy var recordingGlyph = Self.makeMascotGlyph(withSoundWave: true)
     private let statusMenuItem = NSMenuItem(title: "Starting…", action: nil, keyEquivalent: "")
     private let permissionsMenuItem = NSMenuItem(
         title: "Permissions…", action: #selector(handleShowPermissions), keyEquivalent: ""
@@ -154,7 +158,7 @@ final class StatusBarController: NSObject, NSMenuDelegate {
     )
 
     init(showInstallInApplications: Bool = false) {
-        item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+        item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         if let button = item.button {
             warningBadge.isHidden = true
             warningBadge.translatesAutoresizingMaskIntoConstraints = false
@@ -188,10 +192,8 @@ final class StatusBarController: NSObject, NSMenuDelegate {
             statusMenuItem.title = state.title
 
             switch appearance {
-            case .loading: button.image = symbol("hourglass")
-            case .ready, .warning: button.image = talkbotGlyph
-            case .recording: button.image = recordingGlyph
-            case .transcribing: button.image = symbol("waveform.badge.magnifyingglass")
+            case .loading, .ready, .warning: button.image = idleGlyph
+            case .recording, .transcribing: button.image = recordingGlyph
             }
         }
     }
@@ -318,30 +320,50 @@ final class StatusBarController: NSObject, NSMenuDelegate {
         onToggleLaunchAtLogin?()
     }
 
-    private func symbol(_ name: String) -> NSImage? {
-        let image = NSImage(systemSymbolName: name, accessibilityDescription: nil)?
-            .withSymbolConfiguration(.init(pointSize: 14, weight: .medium))
-        image?.isTemplate = true
-        return image
-    }
-
-    private static func makeTalkbotGlyph() -> NSImage {
-        let image = NSImage(size: NSSize(width: 18, height: 18), flipped: false) { _ in
+    private static func makeMascotGlyph(withSoundWave: Bool) -> NSImage {
+        let image = NSImage(size: NSSize(width: withSoundWave ? 25 : 18, height: 18), flipped: true) { _ in
             NSColor.black.setFill()
-            let head = NSBezierPath(roundedRect: NSRect(x: 2.5, y: 2.5, width: 13, height: 11),
-                                    xRadius: 2.5, yRadius: 2.5)
-            head.windingRule = .evenOdd
-            for x in [5.0, 10.5] {
-                head.appendOval(in: NSRect(x: x, y: 8, width: 2.5, height: 2.5))
+            let side = NSBezierPath()
+            side.move(to: NSPoint(x: 1, y: 2))
+            side.line(to: NSPoint(x: 2.6, y: 1.3))
+            side.line(to: NSPoint(x: 2.6, y: 2.5))
+            side.line(to: NSPoint(x: 5.9, y: 1))
+            side.line(to: NSPoint(x: 5.9, y: 17))
+            side.line(to: NSPoint(x: 1, y: 15.1))
+            side.close()
+            side.fill()
+
+            let face = NSBezierPath()
+            face.windingRule = .evenOdd
+            face.move(to: NSPoint(x: 6.85, y: 1))
+            face.line(to: NSPoint(x: 15.9, y: 2.1))
+            face.curve(to: NSPoint(x: 17, y: 3.2), controlPoint1: NSPoint(x: 16.6, y: 2.2),
+                       controlPoint2: NSPoint(x: 17, y: 2.6))
+            face.line(to: NSPoint(x: 17, y: 13.8))
+            face.curve(to: NSPoint(x: 16.1, y: 14.8), controlPoint1: NSPoint(x: 17, y: 14.4),
+                       controlPoint2: NSPoint(x: 16.6, y: 14.7))
+            face.line(to: NSPoint(x: 6.85, y: 17))
+            face.close()
+            for x in [8.35, 12.9] {
+                face.appendOval(in: NSRect(x: x, y: 4.5, width: 2.9, height: 3.65))
             }
-            head.appendRoundedRect(NSRect(x: 5.5, y: 4.75, width: 7, height: 1.75), xRadius: 0.75, yRadius: 0.75)
-            head.fill()
-            NSBezierPath(roundedRect: NSRect(x: 8.25, y: 13, width: 1.5, height: 3),
-                         xRadius: 0.5, yRadius: 0.5).fill()
-            NSBezierPath(ovalIn: NSRect(x: 7.5, y: 15, width: 3, height: 3)).fill()
-            for x in [0.5, 16.5] {
-                NSBezierPath(roundedRect: NSRect(x: x, y: 6, width: 1, height: 4),
-                             xRadius: 0.5, yRadius: 0.5).fill()
+
+            let mouth = NSBezierPath(roundedRect: NSRect(x: 8, y: 9.7, width: 7.9, height: 4.45),
+                                     xRadius: 1.9, yRadius: 1.9)
+            for x in [9.05, 11.2, 13.35] {
+                mouth.appendOval(in: NSRect(x: x, y: 9.9, width: 1.4, height: 1.05))
+                mouth.appendOval(in: NSRect(x: x + 0.35, y: 12.85, width: 1.4, height: 1.05))
+            }
+            mouth.transform(using: AffineTransform(m11: 1, m12: -0.15, m21: 0, m22: 1, tX: 0, tY: 1.8))
+            face.append(mouth)
+            face.fill()
+
+            if withSoundWave {
+                for (index, height) in [2.4, 4.4, 7.3, 3.3].enumerated() {
+                    let bar = NSRect(x: 18.1 + Double(index) * 1.85, y: 9.1 - height / 2,
+                                     width: 1.1, height: height)
+                    NSBezierPath(roundedRect: bar, xRadius: 0.55, yRadius: 0.55).fill()
+                }
             }
             return true
         }

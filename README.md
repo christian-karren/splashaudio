@@ -15,7 +15,7 @@ Open source under the MIT license — fork it, change it, ship it.
 
 1. Quit any running copy of Talkbot. Open the downloaded **.dmg**, then drag `Talkbot.app` onto its **Applications** shortcut. Replace the previous copy if prompted. If upgrading from before the rename, remove `Splash Audio.app` (or `splashaudio.app` for builds 1 and 2) from **Applications** so you don’t open it by mistake. If you downloaded the **.zip** instead, unzipping is only the first step: move the extracted app to **Applications**. You can also use **Install in Applications…** in the setup window if you opened an extracted copy elsewhere.
 2. In **Applications**, double-click `Talkbot.app` (not the download). The private build is self-signed, not notarized. If macOS blocks it, check **System Settings → Privacy & Security** for **Open Anyway**. Use it only for a download you trust. If macOS blocks the download or installed app and doesn't offer **Open Anyway**, stop and contact the person who provided the build.
-3. If macOS permissions are missing, Talkbot asks for Microphone and Accessibility access. Once both are granted, the window closes and a shortcut tip appears under the menu-bar icon. Focus a text field in another app and hold **⌘⇧;** to dictate. Reopen Talkbot from **Applications** to see the tip again.
+3. If macOS permissions are missing, Talkbot asks for them. Once granted, the window closes and a shortcut tip appears under the menu-bar icon. Focus a text field in another app and tap either **Option** key by itself to dictate. Reopen Talkbot from **Applications** to see the tip again.
 
 ## Build & install
 
@@ -46,14 +46,15 @@ To create the drag-to-Applications disk image after building, run `./make-dmg.sh
 
 1. **Microphone**: Choose **Grant Access…** in the permissions window, then click **Allow** in the macOS prompt. If you previously declined, choose **Open Settings…** in the Microphone row and enable **Talkbot**.
 2. **Accessibility** (required for Talkbot to paste at the cursor): Choose **Open Settings…** in the Accessibility row and enable **Talkbot**. If it's missing, click `+` and add `/Applications/Talkbot.app`.
+3. **Input Monitoring** (for the Option shortcut): Choose **Open Settings…** in the Input Monitoring row and enable **Talkbot**. If macOS asks, quit and reopen Talkbot. Custom shortcuts such as **⌘⇧;** don't need this permission.
 
 If the switch is already on but Talkbot still shows Accessibility as missing, return to the permissions window and choose **Reset & Re-grant**. This clears only Talkbot’s Accessibility entry. Add the copy in Applications and turn it on again. If macOS asks you to quit and reopen after a permission change, do so. If the menu says the shortcut is unavailable, free it in the app using it (Talkbot retries automatically) or choose **Fix Shortcut…**.
 
 ## Usage
 
-- Hold **⌘⇧;** while speaking. The menu bar icon turns red and a **Listening** label appears near the bottom of the screen.
+- Briefly tap either **Option** key by itself (or tap your custom shortcut) to start dictating. Sound waves appear beside the Talkbot icon in the menu bar while you speak.
 - Press **Esc** while recording to discard it. Nothing is pasted.
-- Release the shortcut to finish transcription and paste at your cursor. Or quickly tap it (less than 0.3 seconds) to record hands-free, then press it again to stop.
+- Tap the shortcut again to stop recording, transcribe, and paste at your cursor.
 - Wait for the menu bar to leave **Transcribing…** before starting another recording.
 - If no speech is detected, nothing is pasted. The menu distinguishes no speech from a failed transcription.
 - Works in any app — including terminal apps like Terminal and iTerm.

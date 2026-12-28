@@ -7,8 +7,13 @@ struct Shortcut: Equatable {
     let modifiers: UInt32
     let key: String
 
-    static let standard = Shortcut(keyCode: UInt32(kVK_ANSI_Semicolon), modifiers: UInt32(cmdKey | shiftKey), key: ";")
+    static let standard = Shortcut(keyCode: UInt32(kVK_Option), modifiers: 0, key: "Option")
+    private static let build20Default = Shortcut(
+        keyCode: UInt32(kVK_ANSI_Semicolon), modifiers: UInt32(cmdKey | shiftKey), key: ";"
+    )
     static var current: Shortcut { load(from: .standard) }
+
+    var isSoloOption: Bool { self == .standard }
 
     var keycapLabels: [String] {
         let symbols = [(controlKey, "⌃"), (optionKey, "⌥"), (cmdKey, "⌘"), (shiftKey, "⇧")]
@@ -69,8 +74,16 @@ struct Shortcut: Equatable {
     static func load(from defaults: UserDefaults) -> Shortcut {
         guard let key = defaults.string(forKey: "ShortcutKey"),
               let keyCode = defaults.object(forKey: "ShortcutKeyCode") as? Int,
-              let modifiers = defaults.object(forKey: "ShortcutModifiers") as? Int else { return standard }
-        return Shortcut(keyCode: UInt32(keyCode), modifiers: UInt32(modifiers), key: key)
+              let modifiers = defaults.object(forKey: "ShortcutModifiers") as? Int,
+              let keyCode = UInt32(exactly: keyCode),
+              let modifiers = UInt32(exactly: modifiers) else { return standard }
+        return Shortcut(keyCode: keyCode, modifiers: modifiers, key: key)
+    }
+
+    static func migrateBuild20Default(in defaults: UserDefaults = .standard) {
+        guard defaults.integer(forKey: "ShortcutMigrationVersion") < 21 else { return }
+        if load(from: defaults) == build20Default { standard.save(to: defaults) }
+        defaults.set(21, forKey: "ShortcutMigrationVersion")
     }
 
     func save(to defaults: UserDefaults = .standard) {

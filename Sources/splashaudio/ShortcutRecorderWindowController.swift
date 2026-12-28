@@ -8,7 +8,7 @@ final class ShortcutRecorderWindowController: NSWindowController, NSWindowDelega
 
     init(current: Shortcut, onClose: @escaping (Shortcut?) -> Void) {
         self.onClose = onClose
-        let window = NSWindow(
+        let window = ShortcutCaptureWindow(
             contentRect: NSRect(x: 0, y: 0, width: 380, height: 130),
             styleMask: [.titled, .closable], backing: .buffered, defer: false
         )
@@ -24,6 +24,10 @@ final class ShortcutRecorderWindowController: NSWindowController, NSWindowDelega
             self?.close()
         }
         view.onCancel = { [weak self] in self?.close() }
+        window.onOptionTap = { [weak self] in
+            self?.recorded = .standard
+            self?.close()
+        }
         window.contentView = view
         window.initialFirstResponder = view
     }
@@ -33,6 +37,24 @@ final class ShortcutRecorderWindowController: NSWindowController, NSWindowDelega
     func windowWillClose(_ notification: Notification) { onClose(recorded) }
 }
 
+private final class ShortcutCaptureWindow: NSWindow {
+    var onOptionTap: (() -> Void)?
+    private var optionDetector = OptionTapDetector()
+
+    override func sendEvent(_ event: NSEvent) {
+        if let cgEvent = event.cgEvent, optionDetector.handle(cgEvent, type: cgEvent.type) {
+            onOptionTap?()
+        } else {
+            super.sendEvent(event)
+        }
+    }
+
+    override func resignKey() {
+        optionDetector = OptionTapDetector()
+        super.resignKey()
+    }
+}
+
 final class ShortcutCaptureView: NSView {
     var onRecord: ((Shortcut) -> Void)?
     var onCancel: (() -> Void)?
@@ -40,7 +62,7 @@ final class ShortcutCaptureView: NSView {
 
     init(current: Shortcut) {
         super.init(frame: .zero)
-        message.stringValue = "Press the new shortcut. The current one is \(current.label).\nPress Esc to keep it."
+        message.stringValue = "Press the new shortcut or tap either Option key. The current one is \(current.label).\nPress Esc to keep it."
         message.alignment = .center
         message.translatesAutoresizingMaskIntoConstraints = false
         addSubview(message)
@@ -68,7 +90,7 @@ final class ShortcutCaptureView: NSView {
         ) {
             onRecord?(shortcut)
         } else {
-            message.stringValue = "Use ⌃ or ⌥ with a key, ⌘⇧ with a key, or a function key.\nPress Esc to cancel."
+            message.stringValue = "Tap Option, or use ⌃ or ⌥ with a key, ⌘⇧ with a key, or a function key.\nPress Esc to cancel."
         }
     }
 }
