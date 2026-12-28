@@ -53,10 +53,9 @@ final class ShortcutTipPopover: NSObject, NSPopoverDelegate {
 @MainActor
 final class TipContentController: NSViewController {
     private static let width: CGFloat = 328
-    private static let readyHeight: CGFloat = 220
-    private static let preparingHeight: CGFloat = 258
+    private static let readyHeight: CGFloat = 191
+    private static let preparingHeight: CGFloat = 229
     private let titleLabel = NSTextField(labelWithString: "")
-    private let hold = NSStackView()
     private let tap = NSStackView()
     private let loadingNote = NSTextField(wrappingLabelWithString:
         "You can dictate now. Your words will appear once the speech model finishes loading.")
@@ -69,16 +68,14 @@ final class TipContentController: NSViewController {
         titleLabel.font = .systemFont(ofSize: 17, weight: .semibold)
         loadingNote.alignment = .center
         loadingNote.textColor = .secondaryLabelColor
-        let stop = NSTextField(labelWithString: "Tap again to stop.")
+        let stop = NSTextField(labelWithString: "Tap again when you're done")
         stop.textColor = .secondaryLabelColor
-        for row in [hold, tap] {
-            row.orientation = .horizontal
-            row.alignment = .centerY
-            row.spacing = 6
-        }
+        tap.orientation = .horizontal
+        tap.alignment = .centerY
+        tap.spacing = 6
         let done = NSButton(title: "Got it", target: target, action: dismiss)
         done.keyEquivalent = "\r"
-        let stack = NSStackView(views: [icon, titleLabel, hold, tap, stop, loadingNote, done])
+        let stack = NSStackView(views: [icon, titleLabel, tap, stop, loadingNote, done])
         stack.orientation = .vertical
         stack.alignment = .centerX
         stack.spacing = 7
@@ -107,8 +104,7 @@ final class TipContentController: NSViewController {
     func update(shortcut: Shortcut, isModelReady: Bool) {
         if displayedShortcut != shortcut {
             displayedShortcut = shortcut
-            setRow(hold, verb: "Hold", shortcut: shortcut, instruction: "to dictate.")
-            setRow(tap, verb: "Tap", shortcut: shortcut, instruction: "for hands-free.")
+            updateTapRow(shortcut: shortcut)
         }
         titleLabel.stringValue = isModelReady ? "Talkbot is ready" : "Preparing Talkbot…"
         loadingNote.isHidden = isModelReady
@@ -117,13 +113,13 @@ final class TipContentController: NSViewController {
         preferredContentSize = NSSize(width: Self.width, height: height)
     }
 
-    private func setRow(_ row: NSStackView, verb: String, shortcut: Shortcut, instruction: String) {
-        row.views.forEach { row.removeView($0) }
+    private func updateTapRow(shortcut: Shortcut) {
+        tap.views.forEach { tap.removeView($0) }
         let keys = NSStackView(views: shortcut.keycapLabels.map(makeKeycap))
         keys.spacing = 3
-        row.addArrangedSubview(NSTextField(labelWithString: verb))
-        row.addArrangedSubview(keys)
-        row.addArrangedSubview(NSTextField(labelWithString: instruction))
+        tap.addArrangedSubview(NSTextField(labelWithString: "Tap"))
+        tap.addArrangedSubview(keys)
+        tap.addArrangedSubview(NSTextField(labelWithString: "to dictate"))
     }
 
     private func makeKeycap(_ key: String) -> NSView {

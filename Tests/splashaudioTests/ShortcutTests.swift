@@ -8,11 +8,11 @@ final class ShortcutTests: XCTestCase {
         Shortcut(keyCode: UInt16(code), flags: flags, characters: characters)
     }
 
-    func testDefaultShortcutIsUnchanged() {
-        XCTAssertEqual(Shortcut.standard.label, "⌘⇧;")
-        XCTAssertEqual(Shortcut.standard.keycapLabels, ["⌘", "⇧", ";"])
-        XCTAssertEqual(Shortcut.standard.flags, [.maskCommand, .maskShift])
-        XCTAssertEqual(shortcut(kVK_ANSI_Semicolon, [.command, .shift], ";"), .standard)
+    func testDefaultShortcutIsEitherOptionKey() {
+        XCTAssertEqual(Shortcut.standard.label, "Option")
+        XCTAssertEqual(Shortcut.standard.keycapLabels, ["Option"])
+        XCTAssertTrue(Shortcut.standard.isSoloOption)
+        XCTAssertEqual(shortcut(kVK_ANSI_Semicolon, [.command, .shift], ";")?.label, "⌘⇧;")
     }
 
     func testAcceptsCombinationsThatDoNotTypeText() {
@@ -41,6 +41,40 @@ final class ShortcutTests: XCTestCase {
 
         XCTAssertEqual(Shortcut.load(from: defaults), chosen)
         XCTAssertEqual(Shortcut.load(from: defaults).keycapLabels, ["⌃", "⌥", "D"])
+    }
+
+    func testBuild20DefaultMigratesOnce() throws {
+        let suite = "splashaudio-test-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let build20 = try XCTUnwrap(shortcut(kVK_ANSI_Semicolon, [.command, .shift], ";"))
+        build20.save(to: defaults)
+        defaults.set(20, forKey: "ShortcutMigrationVersion")
+
+        Shortcut.migrateBuild20Default(in: defaults)
+        XCTAssertEqual(Shortcut.load(from: defaults), .standard)
+        XCTAssertEqual(defaults.integer(forKey: "ShortcutMigrationVersion"), 21)
+
+        build20.save(to: defaults)
+        Shortcut.migrateBuild20Default(in: defaults)
+        XCTAssertEqual(Shortcut.load(from: defaults), build20)
+    }
+
+    func testMigrationPreservesCustomShortcutAndUsesOptionWhenUnset() throws {
+        let suite = "splashaudio-test-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        Shortcut.migrateBuild20Default(in: defaults)
+        XCTAssertEqual(Shortcut.load(from: defaults), .standard)
+        XCTAssertEqual(defaults.integer(forKey: "ShortcutMigrationVersion"), 21)
+
+        defaults.removePersistentDomain(forName: suite)
+        let custom = try XCTUnwrap(shortcut(kVK_F5, [], nil))
+        custom.save(to: defaults)
+        Shortcut.migrateBuild20Default(in: defaults)
+        XCTAssertEqual(Shortcut.load(from: defaults), custom)
+        XCTAssertEqual(defaults.integer(forKey: "ShortcutMigrationVersion"), 21)
     }
 
     @MainActor

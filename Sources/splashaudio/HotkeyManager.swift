@@ -20,8 +20,12 @@ final class HotkeyManager {
     private var hotKeyRef: EventHotKeyRef?
     private var cancelKeyRefs: [EventHotKeyRef] = []
     private var handlerRef: EventHandlerRef?
+    private var optionTap: CFMachPort?
+    private var optionTapSource: CFRunLoopSource?
+    private var optionDetector = OptionTapDetector()
 
     func checkForMissingRelease(_ check: (Double, Bool) -> Void) {
+        guard !shortcut.isSoloOption else { return }
         let flags = CGEventSource.flagsState(.combinedSessionState)
         let isDown = flags.contains(shortcut.flags)
             && CGEventSource.keyState(.combinedSessionState, key: CGKeyCode(shortcut.keyCode))
@@ -30,9 +34,9 @@ final class HotkeyManager {
 
     func register(reportFailure: Bool) -> Bool {
         guard installHandler(reportFailure: reportFailure) else { return false }
+        if shortcut.isSoloOption { return registerOptionTap(reportFailure: reportFailure) }
+
         let keyID = EventHotKeyID(signature: fourCharCode("SPLA"), id: 1)
-        // The default is Cmd+Shift+; — Cmd+Option+Space is reserved by Spotlight on macOS and
-        // gets intercepted by the OS before reaching our handler.
         let registerStatus = RegisterEventHotKey(
             shortcut.keyCode,
             shortcut.modifiers,
@@ -50,8 +54,54 @@ final class HotkeyManager {
     }
 
     func unregister() {
+        if let optionTap { CFMachPortInvalidate(optionTap) }
+        if let optionTapSource { CFRunLoopRemoveSource(CFRunLoopGetMain(), optionTapSource, .commonModes) }
+        optionTap = nil
+        optionTapSource = nil
+        optionDetector = OptionTapDetector()
         if let hotKeyRef { UnregisterEventHotKey(hotKeyRef) }
         hotKeyRef = nil
+    }
+
+    private func registerOptionTap(reportFailure: Bool) -> Bool {
+        guard CGPreflightListenEventAccess() else { return false }
+        let mask = OptionTapDetector.eventTypes.reduce(CGEventMask(0)) { $0 | (1 << $1.rawValue) }
+        guard let tap = CGEvent.tapCreate(
+            tap: .cgSessionEventTap, place: .headInsertEventTap, options: .listenOnly,
+            eventsOfInterest: mask,
+            callback: { _, type, event, userData in
+                guard let userData else { return Unmanaged.passUnretained(event) }
+                let manager = Unmanaged<HotkeyManager>.fromOpaque(userData).takeUnretainedValue()
+                manager.observeOptionEvent(type, event: event)
+                return Unmanaged.passUnretained(event)
+            },
+            userInfo: Unmanaged.passUnretained(self).toOpaque()
+        ) else {
+            if reportFailure { NSLog("splashaudio: couldn't monitor Option taps") }
+            return false
+        }
+        let source = CFMachPortCreateRunLoopSource(nil, tap, 0)
+        optionTap = tap
+        optionTapSource = source
+        CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
+        CGEvent.tapEnable(tap: tap, enable: true)
+        NSLog("splashaudio: hotkey Option registered")
+        return true
+    }
+
+    private func observeOptionEvent(_ type: CGEventType, event: CGEvent) {
+        guard let optionTap else { return }
+        if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
+            optionDetector = OptionTapDetector()
+            CGEvent.tapEnable(tap: optionTap, enable: true)
+        } else if optionDetector.handle(event, type: type) {
+            let time = GetCurrentEventTime()
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.optionTap === optionTap else { return }
+                self.onPress?(time)
+                self.onRelease?(time)
+            }
+        }
     }
 
     /// Esc is only taken from other apps while recording. The shortcut's modifiers may still be held.

@@ -13,6 +13,11 @@ struct DictationHotkey {
 
     private var mode = Mode.idle
     private var downSince: Double?
+    var holdToTalkEnabled: Bool
+
+    init(holdToTalkEnabled: Bool = false) {
+        self.holdToTalkEnabled = holdToTalkEnabled
+    }
 
     mutating func press(at time: Double, canStart: Bool) -> Action? {
         guard downSince == nil else { return nil }
@@ -20,7 +25,7 @@ struct DictationHotkey {
         switch mode {
         case .idle:
             guard canStart else { return .unavailable }
-            mode = .held(since: time)
+            mode = holdToTalkEnabled ? .held(since: time) : .latched
             return .start
         case .latched:
             mode = .idle
@@ -42,8 +47,9 @@ struct DictationHotkey {
         return .stop
     }
 
-    mutating func recoverIdleMissingRelease(at time: Double, shortcutIsDown: Bool) {
-        guard case .idle = mode, let downSince, !shortcutIsDown, time - downSince >= 0.3 else { return }
+    mutating func recoverMissingRelease(at time: Double, shortcutIsDown: Bool) {
+        if case .held = mode { return }
+        guard let downSince, !shortcutIsDown, time - downSince >= 0.3 else { return }
         self.downSince = nil
     }
 

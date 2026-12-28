@@ -66,6 +66,33 @@ final class AppStateTests: XCTestCase {
     }
 
     @MainActor
+    func testMenuBarUsesTemplateMascotFromLaunchAndAddsSoundWaveWhenBusy() async throws {
+        _ = NSApplication.shared
+        let statusBar = StatusBarController()
+        defer { NSStatusBar.system.removeStatusItem(statusBar.item) }
+        func image(after state: AppState) async throws -> NSImage {
+            statusBar.setState(state)
+            await withCheckedContinuation { continuation in DispatchQueue.main.async { continuation.resume() } }
+            return try XCTUnwrap(statusBar.item.button?.image)
+        }
+
+        let loading = try await image(after: .loading("Starting"))
+        let idle = try await image(after: .idle)
+        let warning = try await image(after: .needsMicrophone)
+        let recording = try await image(after: .recording)
+        let transcribing = try await image(after: .transcribing)
+        XCTAssertEqual(statusBar.item.length, NSStatusItem.variableLength)
+        XCTAssertTrue(loading === idle)
+        XCTAssertTrue(warning === idle)
+        XCTAssertTrue(recording === transcribing)
+        XCTAssertTrue(idle.isTemplate)
+        XCTAssertTrue(recording.isTemplate)
+        XCTAssertEqual(idle.size.height, 18)
+        XCTAssertEqual(recording.size.height, 18)
+        XCTAssertGreaterThan(recording.size.width, idle.size.width)
+    }
+
+    @MainActor
     func testWarningsKeepTheNativeMenuAndOfferRelevantActions() async throws {
         _ = NSApplication.shared
         let statusBar = StatusBarController()
@@ -142,6 +169,7 @@ final class AppStateTests: XCTestCase {
         func visibleLabels(in view: NSView) -> [String] {
             guard !view.isHidden else { return [] }
             if let field = view as? NSTextField { return [field.stringValue] }
+            if let button = view as? NSButton { return [button.title] }
             return view.subviews.flatMap { visibleLabels(in: $0) }
         }
 
@@ -150,16 +178,16 @@ final class AppStateTests: XCTestCase {
         XCTAssertTrue(loading.contains("Preparing Talkbot…"))
         XCTAssertFalse(loading.contains("Talkbot is ready"))
         XCTAssertTrue(loading.contains { $0.contains("Your words will appear") })
-        XCTAssertEqual(loading.filter { $0 == ";" }.count, 2)
-        XCTAssertTrue(loading.contains("Tap again to stop."))
+        XCTAssertEqual(loading.filter { $0 == "Option" }.count, 1)
+        XCTAssertTrue(loading.contains("Tap again when you're done"))
 
         let chosen = Shortcut(keyCode: 96, modifiers: 0, key: "F5")
         tip.update(shortcut: chosen, isModelReady: true)
         let ready = visibleLabels(in: tip.view)
         XCTAssertTrue(ready.contains("Talkbot is ready"))
         XCTAssertFalse(ready.contains { $0.contains("Your words will appear") })
-        XCTAssertFalse(ready.contains(";"))
-        XCTAssertEqual(ready.filter { $0 == "F5" }.count, 2)
+        XCTAssertFalse(ready.contains("Option"))
+        XCTAssertEqual(ready, ["Talkbot is ready", "Tap", "F5", "to dictate", "Tap again when you're done", "Got it"])
     }
 
     func testModelProgressDistinguishesDownloadFromLoading() {
@@ -184,6 +212,16 @@ final class AppStateTests: XCTestCase {
             XCTAssertEqual(state, expected)
             XCTAssertEqual(state.canStartRecording, expected == .idle)
         }
+    }
+
+    func testMissingInputMonitoringExplainsWhyOptionIsUnavailable() {
+        let state = AppState.idle.resolvingAvailability(
+            accessibilityGranted: true, microphoneGranted: true, inputMonitoringGranted: false, hotkeyRegistered: false
+        )
+        XCTAssertEqual(state, .needsInputMonitoring)
+        XCTAssertEqual(state.menuBarAppearance, .warning)
+        XCTAssertTrue(state.title.contains("Input Monitoring"))
+        XCTAssertFalse(state.canStartRecording)
     }
 
     func testRecordingIsAllowedWhileTheModelLoads() {

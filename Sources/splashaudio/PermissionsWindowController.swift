@@ -17,6 +17,7 @@ enum OnboardingPresentation: Equatable {
 final class PermissionsWindowController: NSWindowController, NSWindowDelegate {
     var onGrantMicrophone: (() -> Void)?
     var onOpenAccessibility: (() -> Void)?
+    var onGrantInputMonitoring: (() -> Void)?
     var onResetAccessibility: (() -> Void)?
     var onInstall: (() -> Void)?
     var onClose: (() -> Void)?
@@ -26,6 +27,9 @@ final class PermissionsWindowController: NSWindowController, NSWindowDelegate {
     )
     private let accessibility = PermissionRow(
         title: "Accessibility", detail: "Type in other apps", symbol: "accessibility"
+    )
+    private let inputMonitoring = PermissionRow(
+        title: "Input Monitoring", detail: "Detect solo Option taps", symbol: "keyboard"
     )
     private let stack = NSStackView()
     private lazy var reset = NSButton(title: "Reset & Re-grant", target: self, action: #selector(resetAccessibility))
@@ -43,7 +47,7 @@ final class PermissionsWindowController: NSWindowController, NSWindowDelegate {
         let icon = NSImageView(image: NSApp.applicationIconImage)
         let title = NSTextField(labelWithString: "Allow Talkbot access")
         title.font = .systemFont(ofSize: 21, weight: .semibold)
-        let subtitle = NSTextField(labelWithString: "Two macOS permissions let you dictate at your cursor.")
+        let subtitle = NSTextField(labelWithString: "Allow Talkbot to dictate at your cursor.")
         subtitle.font = .systemFont(ofSize: 12)
         subtitle.textColor = .secondaryLabelColor
         let header = NSStackView(views: [icon, title, subtitle])
@@ -58,13 +62,16 @@ final class PermissionsWindowController: NSWindowController, NSWindowDelegate {
         accessibility.button.target = self
         accessibility.button.action = #selector(openAccessibility)
         accessibility.button.setAccessibilityLabel("Open Accessibility settings")
+        inputMonitoring.button.target = self
+        inputMonitoring.button.action = #selector(grantInputMonitoring)
+        inputMonitoring.button.setAccessibilityLabel("Grant Input Monitoring access")
         let divider = NSBox()
         divider.boxType = .separator
 
         stack.orientation = .vertical
         stack.alignment = .trailing
         stack.spacing = 12
-        for view in [header, microphone, divider, accessibility, reset] { stack.addArrangedSubview(view) }
+        for view in [header, microphone, divider, accessibility, reset, inputMonitoring] { stack.addArrangedSubview(view) }
         if offersInstall {
             let install = NSButton(title: "Install in Applications…", target: self, action: #selector(installApp))
             install.bezelStyle = .inline
@@ -83,7 +90,7 @@ final class PermissionsWindowController: NSWindowController, NSWindowDelegate {
             stack.topAnchor.constraint(equalTo: content.topAnchor, constant: 16),
             icon.widthAnchor.constraint(equalToConstant: 58),
             icon.heightAnchor.constraint(equalToConstant: 58),
-        ] + [header, microphone, divider, accessibility].map {
+        ] + [header, microphone, divider, accessibility, inputMonitoring].map {
             $0.widthAnchor.constraint(equalTo: stack.widthAnchor)
         })
         update(microphoneStatus: .notDetermined, accessibilityGranted: false, canReset: false, isResetting: false)
@@ -92,10 +99,15 @@ final class PermissionsWindowController: NSWindowController, NSWindowDelegate {
 
     required init?(coder: NSCoder) { nil }
 
-    func update(microphoneStatus: AVAuthorizationStatus, accessibilityGranted: Bool, canReset: Bool, isResetting: Bool) {
+    func update(
+        microphoneStatus: AVAuthorizationStatus, accessibilityGranted: Bool, inputMonitoringGranted: Bool? = nil,
+        canReset: Bool, isResetting: Bool
+    ) {
         microphone.update(granted: microphoneStatus == .authorized,
                           action: microphoneStatus == .notDetermined ? "Grant Access…" : "Open Settings…")
         accessibility.update(granted: accessibilityGranted, action: "Open Settings…")
+        inputMonitoring.isHidden = inputMonitoringGranted == nil
+        inputMonitoring.update(granted: inputMonitoringGranted == true, action: "Open Settings…")
         reset.isHidden = accessibilityGranted || !canReset
         reset.isEnabled = !isResetting
         accessibility.button.isEnabled = !isResetting
@@ -113,6 +125,7 @@ final class PermissionsWindowController: NSWindowController, NSWindowDelegate {
 
     @objc private func grantMicrophone() { onGrantMicrophone?() }
     @objc private func openAccessibility() { onOpenAccessibility?() }
+    @objc private func grantInputMonitoring() { onGrantInputMonitoring?() }
     @objc private func resetAccessibility() { onResetAccessibility?() }
     @objc private func installApp() { onInstall?() }
 }
