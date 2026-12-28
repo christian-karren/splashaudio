@@ -163,9 +163,9 @@ final class AppStateTests: XCTestCase {
     }
 
     @MainActor
-    func testShortcutTipUpdatesReadinessAndTheDisplayedShortcut() {
+    func testShortcutTipShowsOnlyTheTitleAndTheDisplayedShortcut() {
         _ = NSApplication.shared
-        let tip = TipContentController(target: NSApp, dismiss: #selector(NSApplication.terminate(_:)))
+        let tip = TipContentController(shortcut: .standard)
         func visibleLabels(in view: NSView) -> [String] {
             guard !view.isHidden else { return [] }
             if let field = view as? NSTextField { return [field.stringValue] }
@@ -173,21 +173,11 @@ final class AppStateTests: XCTestCase {
             return view.subviews.flatMap { visibleLabels(in: $0) }
         }
 
-        tip.update(shortcut: .standard, isModelReady: false)
-        let loading = visibleLabels(in: tip.view)
-        XCTAssertTrue(loading.contains("Preparing Talkbot…"))
-        XCTAssertFalse(loading.contains("Talkbot is ready"))
-        XCTAssertTrue(loading.contains { $0.contains("Your words will appear") })
-        XCTAssertEqual(loading.filter { $0 == "Option" }.count, 1)
-        XCTAssertTrue(loading.contains("Tap again when you're done"))
+        XCTAssertEqual(visibleLabels(in: tip.view), ["Talkbot is ready", "Tap Option to dictate"])
 
         let chosen = Shortcut(keyCode: 96, modifiers: 0, key: "F5")
-        tip.update(shortcut: chosen, isModelReady: true)
-        let ready = visibleLabels(in: tip.view)
-        XCTAssertTrue(ready.contains("Talkbot is ready"))
-        XCTAssertFalse(ready.contains { $0.contains("Your words will appear") })
-        XCTAssertFalse(ready.contains("Option"))
-        XCTAssertEqual(ready, ["Talkbot is ready", "Tap", "F5", "to dictate", "Tap again when you're done", "Got it"])
+        tip.update(shortcut: chosen)
+        XCTAssertEqual(visibleLabels(in: tip.view), ["Talkbot is ready", "Tap F5 to dictate"])
     }
 
     func testModelProgressDistinguishesDownloadFromLoading() {
