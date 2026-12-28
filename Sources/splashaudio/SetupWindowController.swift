@@ -48,7 +48,7 @@ struct OnboardingProgress {
         if hasTriedDictation {
             return "You’ve tried dictation. You can practice here again anytime."
         }
-        return "Hold ⌘⇧; and speak, or click Start Recording. Your words appear here, not in another app."
+        return "Hold \(Shortcut.current.label) and speak, or click Start Recording. Your words appear here, not in another app."
     }
 }
 

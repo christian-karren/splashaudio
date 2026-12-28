@@ -8,10 +8,23 @@ final class AudioRecorder {
     private var engine: AVAudioEngine?
     private var capture: LiveCapture?
     private var recorder: AVAudioRecorder?
+    /// Set when the last start couldn't record from the chosen microphone and used the system default.
+    private(set) var replacedChosenMicrophone = false
 
     func start() throws -> StreamingBuffer? {
+        let chosen = Microphones.selected()
+        replacedChosenMicrophone = chosen != nil
+        if let device = chosen.flatMap({ Microphones.deviceID(forUID: $0.uid) }) {
+            do {
+                let stream = try startLive(device: device)
+                replacedChosenMicrophone = false
+                return stream
+            } catch {
+                NSLog("splashaudio: couldn't record from the chosen microphone: \(error)")
+            }
+        }
         do {
-            return try startLive()
+            return try startLive(device: nil)
         } catch {
             NSLog("splashaudio: live capture unavailable, using file recording: \(error)")
             try startFile()
@@ -19,10 +32,17 @@ final class AudioRecorder {
         }
     }
 
-    private func startLive() throws -> StreamingBuffer {
+    private func startLive(device: AudioDeviceID?) throws -> StreamingBuffer {
         let engine = AVAudioEngine()
         let input = engine.inputNode
-        let format = input.outputFormat(forBus: 0)
+        if var device {
+            guard let unit = input.audioUnit, AudioUnitSetProperty(
+                unit, kAudioOutputUnitProperty_CurrentDevice, kAudioUnitScope_Global, 0,
+                &device, UInt32(MemoryLayout<AudioDeviceID>.size)
+            ) == noErr else { throw StreamingBuffer.Failure.conversionFailed }
+        }
+        // After switching devices only the input side reports the new hardware's format.
+        let format = device == nil ? input.outputFormat(forBus: 0) : input.inputFormat(forBus: 0)
         guard format.sampleRate > 0, format.channelCount > 0 else {
             throw StreamingBuffer.Failure.conversionFailed
         }

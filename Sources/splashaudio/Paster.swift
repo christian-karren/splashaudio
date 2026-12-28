@@ -72,6 +72,19 @@ final class Paster {
         return true
     }
 
+    /// Pastes a dictation, or leaves it on the clipboard when it can't be pasted.
+    func deliver(_ text: String, to target: pid_t, didDispatch: @escaping @MainActor () -> Void = {}) async -> Bool {
+        let dispatched = await paste(Self.separated(text), to: target, didDispatch: didDispatch)
+        if !dispatched, !isQuitting, !Task.isCancelled { copy(text) }
+        return dispatched
+    }
+
+    /// The trailing space keeps the next dictation from running into this one. Browser text fields
+    /// don't add it themselves, and often can't say what's before the cursor.
+    static func separated(_ text: String) -> String {
+        text.last?.isWhitespace == false ? text + " " : text
+    }
+
     func copy(_ text: String) {
         pasteboard.clearContents()
         pasteboard.setString(text, forType: .string)

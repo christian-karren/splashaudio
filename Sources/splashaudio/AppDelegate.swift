@@ -30,6 +30,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var hasTriedDictation = UserDefaults.standard.bool(forKey: "HasPracticedDictation")
     private var permissionTimer: Timer?
     private var setupWindow: SetupWindowController?
+    private var shortcutRecorder: ShortcutRecorderWindowController?
+    private let listeningIndicator = ListeningIndicator()
     private var state: AppState = .idle
     /// Loading or failure of the speech model; nil once it is ready.
     private var modelState: AppState? = .loading("Preparing model…")
@@ -48,6 +50,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         statusBar.onOpenAccessibilitySettings = { [weak self] in self?.openAccessibilitySettings() }
         statusBar.onOpenMicrophoneSettings = { [weak self] in self?.requestMicrophoneAccess() }
         statusBar.onRetryModel = { [weak self] in self?.retryModel() }
+        statusBar.onCopyLastDictation = { [weak self] text in self?.paster.copy(text) }
+        statusBar.onChangeShortcut = { [weak self] in self?.changeShortcut() }
+        statusBar.onToggleLaunchAtLogin = { [weak self] in self?.toggleLaunchAtLogin() }
 
         recorder = AudioRecorder()
         transcriber = Transcriber()
@@ -85,11 +90,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 self.finishRecording()
             }
         }
+        hotkey.onCancel = { [weak self] in self?.cancelRecording() }
         retryHotkeyRegistration()
 
         refreshPermissions()
         loadModel()
-        showSetup()
+        let launchedAtLogin = LoginItem.launchedApp(with: NSAppleEventManager.shared().currentAppleEvent)
+        if launchedAtLogin && accessibilityGranted && microphoneGranted {
+            NSApp.setActivationPolicy(.accessory)
+        } else {
+            showSetup()
+        }
         permissionTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
             DispatchQueue.main.async { [weak self] in
                 guard let self else { return }
@@ -122,7 +133,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func retryHotkeyRegistration(reportFailure: Bool = true) {
-        guard let hotkey, hotkeyRegistration.attempt({ hotkey.register(reportFailure: reportFailure) }) else { return }
+        guard shortcutRecorder == nil, let hotkey, hotkeyRegistration.attempt({ hotkey.register(reportFailure: reportFailure) }) else { return }
         refreshState()
     }
 
@@ -229,6 +240,53 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    private func changeShortcut() {
+        if let shortcutRecorder {
+            NSApp.activate()
+            shortcutRecorder.window?.makeKeyAndOrderFront(nil)
+            return
+        }
+        guard state != .recording else {
+            statusBar.showDictationNotice("Finish or cancel this dictation before changing the shortcut.")
+            return
+        }
+        hotkey.unregister()
+        let previous = hotkey.shortcut
+        let controller = ShortcutRecorderWindowController(current: previous) { [weak self] chosen in
+            self?.finishChangingShortcut(to: chosen, from: previous)
+        }
+        shortcutRecorder = controller
+        NSApp.activate()
+        controller.showWindow(nil)
+        controller.window?.makeKeyAndOrderFront(nil)
+    }
+
+    private func finishChangingShortcut(to chosen: Shortcut?, from previous: Shortcut) {
+        shortcutRecorder = nil
+        hotkey.shortcut = chosen ?? previous
+        hotkeyRegistration = HotkeyRegistration()
+        retryHotkeyRegistration(reportFailure: chosen != nil)
+        if let chosen {
+            if hotkeyRegistration.isRegistered {
+                chosen.save()
+            } else {
+                hotkey.shortcut = previous
+                retryHotkeyRegistration()
+                statusBar.showDictationNotice("\(chosen.label) is in use by another app — keeping \(previous.label).")
+            }
+        }
+        refreshState()
+    }
+
+    private func toggleLaunchAtLogin() {
+        do {
+            try LoginItem.toggle()
+        } catch {
+            NSLog("splashaudio: couldn't change launch at login: \(error)")
+            statusBar.showDictationNotice("Couldn’t change Launch at Login: \(error.localizedDescription)")
+        }
+    }
+
     private func retryModel() {
         guard modelState?.modelFailureDetail != nil else { return }
         loadModel()
@@ -266,6 +324,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func setState(_ state: AppState) {
         self.state = state
+        listeningIndicator.setVisible(state == .recording)
+        hotkey?.setCancelKeyEnabled(state == .recording)
         refreshState()
     }
 
@@ -387,12 +447,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             recordedAudio = try recorder.start()
             recordingDestination = destination
             setState(.recording)
+            if recorder.replacedChosenMicrophone {
+                statusBar.showDictationNotice("Your chosen microphone isn’t available — using the system default.")
+            }
         } catch {
             let reason = "Couldn’t start recording: \(error.localizedDescription)"
             NSLog("splashaudio: \(reason)")
             reportDictationResult(.error(reason), destination: destination)
             statusBar.showDictationNotice(reason)
         }
+    }
+
+    private func cancelRecording() {
+        guard state == .recording, let destination = recordingDestination else { return }
+        recordedAudio = nil
+        if let url = recorder.stop()?.audioURL { try? FileManager.default.removeItem(at: url) }
+        if destination == .setup { practiceDetail = nil }
+        reportDictationResult(.idle, destination: destination)
+        statusBar.showDictationNotice("Dictation cancelled")
     }
 
     private func finishRecording() {
@@ -426,6 +498,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     reportDictationResult(.noSpeech, destination: destination)
                     return
                 }
+                statusBar.lastDictation = text
                 switch destination {
                 case .setup:
                     practiceTranscript = text
@@ -435,7 +508,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     reportDictationResult(.idle, destination: destination)
                 case .external(let target):
                     let restoreID = UUID()
-                    let dispatched = await paster.paste(text, to: target) {
+                    let dispatched = await paster.deliver(text, to: target) {
                         self.clipboardRestoreID = restoreID
                     }
                     guard !Task.isCancelled else { return }
@@ -443,17 +516,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                         if clipboardRestoreID == restoreID {
                             reportDictationResult(.idle, destination: destination)
                         }
-                    } else if waitsForModel {
-                        // The user has had time to move on, so keep the words where they can be pasted.
-                        paster.copy(text)
-                        let reason = "Couldn’t paste — your dictation is on the clipboard"
-                        reportDictationResult(.error(reason), destination: destination)
-                        statusBar.showDictationNotice(reason)
                     } else {
                         refreshPermissions()
-                        reportDictationResult(.error(accessibilityGranted
-                            ? "Couldn’t paste — keep the original app active and try again"
-                            : "Couldn’t paste — Accessibility permission is required"), destination: destination)
+                        let reason = accessibilityGranted
+                            ? "Couldn’t paste — your dictation is on the clipboard"
+                            : "Accessibility permission is required — your dictation is on the clipboard"
+                        reportDictationResult(.error(reason), destination: destination)
+                        statusBar.showDictationNotice(reason)
                     }
                 }
             } catch {
