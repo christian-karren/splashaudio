@@ -1,6 +1,6 @@
 # Talkbot
 
-A free, local macOS dictation menu-bar app. Hold a global hotkey, speak, then release to paste your words at the cursor. Built on [FluidAudio](https://github.com/FluidInference/FluidAudio) so transcription runs on-device, with no API keys and no per-minute fees.
+A free, local macOS dictation menu-bar app. Tap a global hotkey to start, speak, then tap it again to stop and paste your words at the cursor. Built on [FluidAudio](https://github.com/FluidInference/FluidAudio) so transcription runs on-device, with no API keys and no per-minute fees.
 
 Designed to replace paid dictation tools for everyday use.
 
@@ -8,18 +8,18 @@ Open source under the MIT license — fork it, change it, ship it.
 
 ## Requirements
 
-- macOS 14 (Sonoma) or later, on an Apple silicon or Intel Mac
+- macOS 14 (Sonoma) or later, on an Apple silicon Mac
 - About 500 MB of disk space for the app and its bundled English speech model. No internet connection is needed to dictate.
 
-## Install the private Mac build
+## Install
 
-1. Quit any running copy of Talkbot. Open the downloaded **.dmg**, then drag `Talkbot.app` onto its **Applications** shortcut. Replace the previous copy if prompted. If upgrading from before the rename, remove `Splash Audio.app` (or `splashaudio.app` for builds 1 and 2) from **Applications** so you don’t open it by mistake. If you downloaded the **.zip** instead, unzipping is only the first step: move the extracted app to **Applications**. You can also use **Install in Applications…** in the setup window if you opened an extracted copy elsewhere.
-2. In **Applications**, double-click `Talkbot.app` (not the download). The private build is self-signed, not notarized. If macOS blocks it, check **System Settings → Privacy & Security** for **Open Anyway**. Use it only for a download you trust. If macOS blocks the download or installed app and doesn't offer **Open Anyway**, stop and contact the person who provided the build.
+1. When a release is available, download the signed and notarized `Talkbot.dmg` from [GitHub Releases](https://github.com/christian-karren/splashaudio/releases). Quit any running copy of Talkbot, open the disk image, then drag `Talkbot.app` onto its **Applications** shortcut. Replace the previous copy if prompted. If upgrading from before the rename, remove `Splash Audio.app` (or `splashaudio.app` for builds 1 and 2) from **Applications** so you don’t open it by mistake.
+2. In **Applications**, double-click `Talkbot.app`.
 3. If macOS permissions are missing, Talkbot asks for them. Once granted, the window closes and a shortcut tip appears under the menu-bar icon. Focus a text field in another app and tap either **Option** key by itself to dictate. Reopen Talkbot from **Applications** to see the tip again.
 
 ## Build & install
 
-Building the universal app from source requires Xcode; the private download doesn't.
+Building the Apple silicon app from source requires Xcode; the release download doesn't.
 
 ```bash
 git clone https://github.com/christian-karren/splashaudio.git
@@ -31,16 +31,21 @@ open "/Applications/Talkbot.app"
 
 The first build pulls FluidAudio from GitHub and the speech models from Hugging Face, then compiles in release mode. Subsequent builds reuse the files in `.build`.
 
-To package a private build, use the same **Splash Audio Private Release** code-signing identity in the login keychain on the release Mac each time. In Keychain Access, select a self-signed **Code Signing** certificate (Certificate Assistant → Create a Certificate) if provisioning a new release Mac. Reuse the existing identity when moving between build machines; store its private key securely outside the repository. Use the certificate fingerprint shown by `security find-identity -p codesigning`:
+For a release, use an Apple **Developer ID Application** identity in the release Mac's keychain. Set `SPLASHAUDIO_SIGNING_IDENTITY` to the full identity name or the 40-hex certificate fingerprint shown by `security find-identity -v -p codesigning`. Provide one of the following notarization credential sets through the environment:
+
+- `NOTARYTOOL_KEYCHAIN_PROFILE`: a profile saved by `xcrun notarytool store-credentials` (recommended).
+- `APPLE_ID`, `APPLE_TEAM_ID`, and `APPLE_APP_SPECIFIC_PASSWORD`.
+- `APP_STORE_CONNECT_API_KEY_PATH` (the path to the private `.p8` file), `APP_STORE_CONNECT_API_KEY_ID`, and `APP_STORE_CONNECT_API_ISSUER_ID`.
+
+Keep private keys and credentials outside the repository. For example, with a saved keychain profile:
 
 ```bash
-SPLASHAUDIO_SIGNING_IDENTITY=<40-hex-fingerprint> ./build-app.sh
-codesign -d -r- "Talkbot.app"
+export SPLASHAUDIO_SIGNING_IDENTITY='Developer ID Application: Your Name (TEAMID)'
+export NOTARYTOOL_KEYCHAIN_PROFILE='talkbot-notary'
+./build-app.sh && ./make-dmg.sh /path/to/Talkbot.dmg
 ```
 
-The designated requirement should contain the bundle identifier and the certificate leaf, not a build-specific code hash. A new certificate or an upgrade from an older ad-hoc build may require granting permissions again. Unset the variable for local ad-hoc development builds. Test downloads with normal Gatekeeper settings; recipients should not install or trust a signing certificate.
-
-To create the drag-to-Applications disk image after building, run `./make-dmg.sh /path/to/Talkbot.dmg` from a macOS desktop session. If macOS asks to let your terminal control Finder, allow it so the script can save the window layout.
+Run packaging from a macOS desktop session. If macOS asks to let your terminal control Finder, allow it so the script can save the disk image layout. The build signs the app with Hardened Runtime and microphone access; the packaging script signs the disk image, submits it for notarization, and staples and validates the ticket. Without notarization credentials the script skips notarization; do not distribute that image. Unset the signing identity and notarization variables for local ad-hoc builds.
 
 ## One-time permissions
 
@@ -73,7 +78,7 @@ Talkbot ships with Parakeet TDT 0.6B v2 and Silero voice detection and starts lo
 
 1. **Global hotkey** uses Carbon to receive press and release events regardless of which app is focused.
 2. **Recording** streams 16 kHz mono samples from an `AVAudioEngine` microphone tap and saves a temporary backup. If live capture can't start, the app records to a file instead.
-3. **Transcription** happens when you release. Silero voice detection skips recordings without speech, then [FluidAudio](https://github.com/FluidInference/FluidAudio) runs Parakeet on the whole recording with Core ML. If live capture conversion fails, it transcribes the backup file.
+3. **Transcription** happens when you tap the shortcut again to stop recording. Silero voice detection skips recordings without speech, then [FluidAudio](https://github.com/FluidInference/FluidAudio) runs Parakeet on the whole recording with Core ML. If live capture conversion fails, it transcribes the backup file.
 4. **Paste** snapshots your clipboard, writes the transcribed text, sends a synthetic ⌘V via `CGEvent`, then restores your previous clipboard contents.
 
 ## Tweaking
