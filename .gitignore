@@ -2,5 +2,6 @@
 .swiftpm/
 Package.resolved
 splashaudio.app/
+Splash Audio.app/
 *.xcodeproj
 .DS_Store

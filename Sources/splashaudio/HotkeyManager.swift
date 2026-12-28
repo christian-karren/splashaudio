@@ -1,6 +1,16 @@
 import AppKit
 import Carbon.HIToolbox
 
+struct HotkeyRegistration {
+    private(set) var isRegistered = false
+
+    mutating func attempt(_ register: () -> Bool) -> Bool {
+        guard !isRegistered, register() else { return false }
+        isRegistered = true
+        return true
+    }
+}
+
 final class HotkeyManager {
     var onPress: (@MainActor (Double) -> Void)?
     var onRelease: (@MainActor (Double) -> Void)?
@@ -8,7 +18,14 @@ final class HotkeyManager {
     private var hotKeyRef: EventHotKeyRef?
     private var handlerRef: EventHandlerRef?
 
-    func register() {
+    func checkForMissingRelease(_ check: (Double, Bool) -> Void) {
+        let flags = CGEventSource.flagsState(.combinedSessionState)
+        let isDown = flags.contains([.maskCommand, .maskShift])
+            && CGEventSource.keyState(.combinedSessionState, key: CGKeyCode(kVK_ANSI_Semicolon))
+        check(GetCurrentEventTime(), isDown)
+    }
+
+    func register(reportFailure: Bool) -> Bool {
         let keyID = EventHotKeyID(signature: fourCharCode("SPLA"), id: 1)
         // Cmd+Shift+; — Cmd+Option+Space is reserved by Spotlight on macOS and
         // gets intercepted by the OS before reaching our handler.
@@ -20,12 +37,12 @@ final class HotkeyManager {
             modifiers,
             keyID,
             GetApplicationEventTarget(),
-            0,
+            UInt32(kEventHotKeyExclusive),
             &hotKeyRef
         )
         guard registerStatus == noErr else {
-            NSLog("splashaudio: failed to register hotkey (status \(registerStatus))")
-            return
+            if reportFailure { NSLog("splashaudio: failed to register hotkey (status \(registerStatus))") }
+            return false
         }
         let eventSpecs = [
             EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: OSType(kEventHotKeyPressed)),
@@ -48,6 +65,9 @@ final class HotkeyManager {
                 let manager = Unmanaged<HotkeyManager>.fromOpaque(userData).takeUnretainedValue()
                 let time = GetEventTime(event)
                 let kind = GetEventKind(event)
+                guard kind == OSType(kEventHotKeyPressed) || kind == OSType(kEventHotKeyReleased) else {
+                    return OSStatus(eventNotHandledErr)
+                }
                 DispatchQueue.main.async {
                     if kind == OSType(kEventHotKeyPressed) {
                         manager.onPress?(time)
@@ -65,10 +85,11 @@ final class HotkeyManager {
         guard handlerStatus == noErr else {
             if let hotKeyRef { UnregisterEventHotKey(hotKeyRef) }
             hotKeyRef = nil
-            NSLog("splashaudio: failed to install hotkey handler (status \(handlerStatus))")
-            return
+            if reportFailure { NSLog("splashaudio: failed to install hotkey handler (status \(handlerStatus))") }
+            return false
         }
         NSLog("splashaudio: hotkey ⌘⇧; registered")
+        return true
     }
 
     deinit {

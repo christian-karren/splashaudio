@@ -1,21 +1,54 @@
 import AppKit
+import ApplicationServices
 import Carbon.HIToolbox
 
 @MainActor
 final class Paster {
     private let pasteboard: NSPasteboard
-    private let sendPaste: @MainActor () -> Bool
+    private let canPaste: @MainActor (pid_t) -> Bool
+    private let sendPaste: @MainActor (pid_t) -> Bool
+    private var pendingPaste: Task<Bool, Never>?
+    private var pendingRestore: (items: [[NSPasteboard.PasteboardType: Data]], changeCount: Int)?
+    private var isQuitting = false
 
     convenience init() {
-        self.init(pasteboard: .general, sendPaste: Self.sendCommandV)
+        self.init(pasteboard: .general, canPaste: {
+            AXIsProcessTrusted() && Self.externalPasteTarget == $0
+        }, sendPaste: Self.sendCommandV)
     }
 
-    init(pasteboard: NSPasteboard, sendPaste: @escaping @MainActor () -> Bool) {
+    init(
+        pasteboard: NSPasteboard,
+        canPaste: @escaping @MainActor (pid_t) -> Bool,
+        sendPaste: @escaping @MainActor (pid_t) -> Bool
+    ) {
         self.pasteboard = pasteboard
+        self.canPaste = canPaste
         self.sendPaste = sendPaste
     }
 
-    func paste(_ text: String) async -> Bool {
+    static var externalPasteTarget: pid_t? {
+        guard let active = NSWorkspace.shared.frontmostApplication,
+              active.processIdentifier != ProcessInfo.processInfo.processIdentifier else { return nil }
+        return active.processIdentifier
+    }
+
+    func paste(_ text: String, to target: pid_t, didDispatch: @escaping @MainActor () -> Void = {}) async -> Bool {
+        let previous = pendingPaste
+        let operation = Task {
+            _ = await previous?.value
+            return await self.dispatchPaste(text, to: target, didDispatch: didDispatch)
+        }
+        pendingPaste = operation
+        return await withTaskCancellationHandler {
+            await operation.value
+        } onCancel: {
+            operation.cancel()
+        }
+    }
+
+    private func dispatchPaste(_ text: String, to target: pid_t, didDispatch: @MainActor () -> Void) async -> Bool {
+        guard !isQuitting, !Task.isCancelled, canPaste(target) else { return false }
         let savedItems = snapshotPasteboard()
 
         let clearedCount = pasteboard.clearContents()
@@ -27,18 +60,33 @@ final class Paster {
         }
 
         let pasteCount = pasteboard.changeCount
-        defer {
-            if pasteboard.changeCount == pasteCount { restorePasteboard(savedItems) }
-        }
+        pendingRestore = (savedItems, pasteCount)
+        defer { restorePendingClipboard() }
         try? await Task.sleep(nanoseconds: 50_000_000)
-        guard !Task.isCancelled, pasteboard.changeCount == pasteCount, sendPaste() else {
+        guard !isQuitting, !Task.isCancelled, pasteboard.changeCount == pasteCount,
+              canPaste(target), sendPaste(target) else {
             return false
         }
+        didDispatch()
         try? await Task.sleep(nanoseconds: 400_000_000)
         return true
     }
 
-    private static func sendCommandV() -> Bool {
+    func prepareToQuit() {
+        isQuitting = true
+        pendingPaste?.cancel()
+        restorePendingClipboard()
+    }
+
+    private func restorePendingClipboard() {
+        guard let pendingRestore else { return }
+        self.pendingRestore = nil
+        if pasteboard.changeCount == pendingRestore.changeCount {
+            restorePasteboard(pendingRestore.items)
+        }
+    }
+
+    private static func sendCommandV(to target: pid_t) -> Bool {
         let source = CGEventSource(stateID: .combinedSessionState)
         let keyCode = CGKeyCode(kVK_ANSI_V)
 
@@ -49,8 +97,8 @@ final class Paster {
         down.flags = .maskCommand
         up.flags = .maskCommand
 
-        down.post(tap: .cghidEventTap)
-        up.post(tap: .cghidEventTap)
+        down.postToPid(target)
+        up.postToPid(target)
         return true
     }
 
