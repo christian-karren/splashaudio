@@ -8,20 +8,20 @@ cd "$(dirname "$0")"
 APP_NAME="splashaudio"
 BUNDLE="Splash Audio.app"
 BUILD_CFG="release"
-ARCHS=(--arch arm64 --arch x86_64)
+BIN_PATH=".build/universal/${APP_NAME}"
 
 echo "==> Compiling (${BUILD_CFG}, universal)…"
-swift build -c "${BUILD_CFG}" "${ARCHS[@]}"
+# One architecture at a time: a combined build fails to link FluidAudio's binary dependency.
+slices=()
+for arch in arm64 x86_64; do
+    swift build -c "${BUILD_CFG}" --arch "${arch}"
+    BIN_DIR="$(swift build -c "${BUILD_CFG}" --arch "${arch}" --show-bin-path)"
+    slices+=("${BIN_DIR}/${APP_NAME}")
+done
 
-BIN_PATH="$(swift build -c "${BUILD_CFG}" "${ARCHS[@]}" --show-bin-path)/${APP_NAME}"
-if [[ ! -x "${BIN_PATH}" ]]; then
-    echo "Build failed: binary missing at ${BIN_PATH}" >&2
-    exit 1
-fi
+mkdir -p "$(dirname "${BIN_PATH}")"
+lipo -create "${slices[@]}" -output "${BIN_PATH}"
 lipo "${BIN_PATH}" -verify_arch arm64 x86_64
-
-echo "==> Preparing the bundled English speech model…"
-python3 fetch-starter-model.py .build/starter-model
 
 echo "==> Assembling ${BUNDLE}…"
 rm -rf "${BUNDLE}"
@@ -31,13 +31,10 @@ mkdir -p "${BUNDLE}/Contents/Resources"
 cp "${BIN_PATH}" "${BUNDLE}/Contents/MacOS/${APP_NAME}"
 cp Info.plist "${BUNDLE}/Contents/Info.plist"
 cp AppIcon.icns "${BUNDLE}/Contents/Resources/"
-ditto .build/starter-model "${BUNDLE}/Contents/Resources/StarterModel"
-cp .build/checkouts/WhisperKit/LICENSE "${BUNDLE}/Contents/Resources/WhisperKit-LICENSE.txt"
+cp .build/checkouts/FluidAudio/LICENSE "${BUNDLE}/Contents/Resources/FluidAudio-LICENSE.txt"
 cp ModelNotices.txt "${BUNDLE}/Contents/Resources/"
-cp .build/Apache-2.0.txt "${BUNDLE}/Contents/Resources/"
 
-# Bundle any WhisperKit Core ML resources that landed next to the binary.
-BIN_DIR="$(dirname "${BIN_PATH}")"
+# Bundle any package resources that landed next to the binary.
 shopt -s nullglob
 for resource in "${BIN_DIR}"/*.bundle; do
     cp -R "${resource}" "${BUNDLE}/Contents/Resources/"

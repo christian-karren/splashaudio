@@ -41,6 +41,14 @@ final class PasterTests: XCTestCase {
     }
 
     @MainActor
+    func testCopyLeavesTheDictationOnTheClipboard() async {
+        let clipboard = NSPasteboard.withUniqueName()
+        clipboard.setString("original", forType: .string)
+        await Paster(pasteboard: clipboard, canPaste: { _ in false }, sendPaste: { _ in false }).copy("dictation")
+        XCTAssertEqual(clipboard.string(forType: .string), "dictation")
+    }
+
+    @MainActor
     func testRestoresClipboardAfterDispatchingPaste() async {
         let clipboard = NSPasteboard.withUniqueName()
         XCTAssertTrue(clipboard.setString("original", forType: .string))

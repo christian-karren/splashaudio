@@ -5,13 +5,13 @@ let package = Package(
     name: "splashaudio",
     platforms: [.macOS(.v14)],
     dependencies: [
-        .package(url: "https://github.com/argmaxinc/WhisperKit", exact: "0.13.1"),
+        .package(url: "https://github.com/FluidInference/FluidAudio", exact: "0.18.8"),
     ],
     targets: [
         .executableTarget(
             name: "splashaudio",
             dependencies: [
-                .product(name: "WhisperKit", package: "WhisperKit"),
+                .product(name: "FluidAudio", package: "FluidAudio"),
             ],
             path: "Sources/splashaudio"
         ),

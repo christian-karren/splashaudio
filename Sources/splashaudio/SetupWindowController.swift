@@ -17,15 +17,17 @@ struct OnboardingProgress {
     }
 
     let state: AppState
+    var modelState: AppState?
     let microphoneStatus: AVAuthorizationStatus
     let accessibilityGranted: Bool
     let hotkeyRegistered: Bool
     let hasTriedDictation: Bool
 
     var microphoneGranted: Bool { microphoneStatus == .authorized }
-    var model: ModelStep { ModelStep(state: state) }
+    var model: ModelStep { ModelStep(state: modelState ?? state) }
     var canTryDictation: Bool {
-        microphoneGranted && state.canStartRecording
+        let busy = state == .recording || state == .transcribing
+        return microphoneGranted && !busy && state.presented(whileModelIs: modelState).acceptsDictation
     }
 
     var trialComplete: Bool { hasTriedDictation }
@@ -34,8 +36,14 @@ struct OnboardingProgress {
         guard hotkeyRegistered else {
             return AppState.hotkeyUnavailable.title + " You can still practice with Start Recording."
         }
-        if !microphoneGranted || model != .complete {
-            return "Grant Microphone access and wait for the speech model to try dictation here."
+        if !microphoneGranted {
+            return "Grant Microphone access to try dictation here."
+        }
+        if case .loading = model {
+            return "You can record now. Your words appear once the speech model is ready."
+        }
+        if model != .complete {
+            return "Set up the speech model to try dictation here."
         }
         if hasTriedDictation {
             return "You’ve tried dictation. You can practice here again anytime."
@@ -129,7 +137,7 @@ final class SetupWindowController: NSWindowController, NSWindowDelegate {
     func windowWillClose(_ notification: Notification) { onClose?() }
 
     func setProgress(
-        _ progress: OnboardingProgress, modelUpgradeDetail: String?, practiceRecording: Bool,
+        _ progress: OnboardingProgress, practiceRecording: Bool,
         practiceTranscript: String?, practiceDetail: String?
     ) {
         microphone.update(complete: progress.microphoneGranted, detail: progress.microphoneGranted
@@ -152,7 +160,7 @@ final class SetupWindowController: NSWindowController, NSWindowDelegate {
             model.update(complete: false, detail: "Model setup failed. Open Error Details or retry.")
             errorDetail = detail
         case .complete:
-            model.update(complete: true, detail: modelUpgradeDetail ?? "The local speech model is ready.")
+            model.update(complete: true, detail: "The local speech model is ready.")
             errorDetail = nil
         }
         retryButton.isHidden = errorDetail == nil

@@ -1,6 +1,6 @@
 # splashaudio
 
-A free, local macOS dictation menu-bar app. Hold a global hotkey, speak, then release to paste your words at the cursor. Built on [WhisperKit](https://github.com/argmaxinc/WhisperKit) so transcription runs on-device, with no API keys and no per-minute fees.
+A free, local macOS dictation menu-bar app. Hold a global hotkey, speak, then release to paste your words at the cursor. Built on [FluidAudio](https://github.com/FluidInference/FluidAudio) so transcription runs on-device, with no API keys and no per-minute fees.
 
 Designed to replace paid dictation tools for everyday use.
 
@@ -9,7 +9,7 @@ Open source under the MIT license — fork it, change it, ship it.
 ## Requirements
 
 - macOS 14 (Sonoma) or later, on an Apple silicon or Intel Mac
-- No internet is required to start dictating in English. Allow about 500 MB of additional disk space for the optional higher-accuracy model.
+- An internet connection on first launch to download the English speech model, and about 500 MB of disk space for it
 
 ## Install the private Mac build
 
@@ -29,7 +29,7 @@ mv "Splash Audio.app" /Applications/
 open "/Applications/Splash Audio.app"
 ```
 
-The first build pulls WhisperKit from GitHub and the pinned starter model from Hugging Face, then compiles in release mode. Subsequent builds reuse the files in `.build`.
+The first build pulls FluidAudio from GitHub, then compiles in release mode. Subsequent builds reuse the files in `.build`.
 
 To package a private build, use the same **Splash Audio Private Release** code-signing identity in the login keychain on the release Mac each time. In Keychain Access, select a self-signed **Code Signing** certificate (Certificate Assistant → Create a Certificate) if provisioning a new release Mac. Reuse the existing identity when moving between build machines; store its private key securely outside the repository. Use the certificate fingerprint shown by `security find-identity -p codesigning`:
 
@@ -53,24 +53,23 @@ If the switch is already on but Setup still shows Accessibility as missing, retu
 
 In Setup, hold **⌘⇧;** or click **Start Recording** to try dictation. Your transcript appears in Setup, without using Accessibility or pasting into another app.
 
-- Hold **⌘⇧;** while speaking. The menu bar icon turns red, and splashaudio transcribes while you talk.
+- Hold **⌘⇧;** while speaking. The menu bar icon turns red.
 - Release the shortcut to finish transcription and paste at your cursor. Or quickly tap it (less than 0.3 seconds) to record hands-free, then press it again to stop.
 - Wait for the menu bar to leave **Transcribing…** before starting another recording.
 - If no speech is detected, nothing is pasted. The menu distinguishes no speech from a failed transcription.
 - Works in any app — including terminal apps like Terminal and iTerm.
 
-Splash Audio starts with a bundled `tiny.en` English model and no separate download. It prepares the more accurate `small.en` model (~490 MB) in the background and shows progress in Setup. If the upgrade is unavailable, you can keep dictating with the built-in model; Splash Audio retries on the next launch. The larger model is cached in `~/Library/Application Support/Splash Audio/`. If no model loads, use **Error Details…** in Setup, then **Retry Model Setup**. Audio stays on your Mac.
+On first launch Splash Audio downloads the English speech model (Parakeet TDT 0.6B v2, ~450 MB) to `~/Library/Application Support/Splash Audio/` and shows progress in Setup. You can record while it downloads or loads; the recording is kept and transcribed once the model is ready. If you have switched apps by then, the text is left on the clipboard. If the model can’t load, use **Error Details…** in Setup, then **Retry Model Setup**. Audio stays on your Mac.
 
 ## How it works
 
 1. **Global hotkey** uses Carbon to receive press and release events regardless of which app is focused.
 2. **Recording** streams 16 kHz mono samples from an `AVAudioEngine` microphone tap and saves a temporary backup. If live capture can't start, the app records to a file instead.
-3. **Transcription** runs while you speak using WhisperKit's local Core ML pipeline. It confirms words that agree across successive passes, even within one segment, and leaves a short overlap for the next pass. On release it only decodes the remaining tail if needed. If streaming fails, it transcribes the backup file.
+3. **Transcription** happens when you release. Silero voice detection skips recordings without speech, then [FluidAudio](https://github.com/FluidInference/FluidAudio) runs Parakeet on the whole recording with Core ML. If live capture conversion fails, it transcribes the backup file.
 4. **Paste** snapshots your clipboard, writes the transcribed text, sends a synthetic ⌘V via `CGEvent`, then restores your previous clipboard contents.
 
 ## Tweaking
 
-- **Prefer speed or a smaller download**: quit the app, run `defaults write com.christiankarren.splashaudio DictationModel -string base.en`, and reopen it. `base.en` uses about 150 MB but makes more transcription errors. To switch back, run `defaults delete com.christiankarren.splashaudio DictationModel` and reopen the app.
 - **Change the hotkey**: edit the `modifiers` and `keyCode` in `Sources/splashaudio/HotkeyManager.swift`. Key codes come from `Carbon.HIToolbox` (e.g. `kVK_ANSI_D` for "D").
 
 After any change: `./build-app.sh && cp -R "Splash Audio.app" /Applications/`.
@@ -87,10 +86,10 @@ Note: when run this way, **Terminal** (or whichever shell host you launched from
 
 Run `swift test` on macOS for the audio and clipboard regression tests. They don't download a model or need microphone or Accessibility permission.
 
-To also compare real-time chunked transcription with batch transcription and measure how much audio the last decode processed, run:
+To also transcribe a reference clip with the real model and time it, run the following with any 16-bit speech recording of the “ask what you can do for your country” line (`jfk.wav`):
 
 ```bash
-SPLASHAUDIO_TEST_AUDIO=.build/checkouts/WhisperKit/Tests/WhisperKitTests/Resources/jfk.wav swift test --filter testLiveChunksMatchBatchOnReferenceAudio
+SPLASHAUDIO_TEST_AUDIO=/path/to/jfk.wav swift test --filter testSpeechRecordedBeforeTheModelLoadsIsTranscribed
 ```
 
 This opt-in test loads the on-device model and may download it if it isn't cached.
