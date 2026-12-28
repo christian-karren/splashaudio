@@ -26,7 +26,7 @@ final class OptionTapDetectorTests: XCTestCase {
 
     func testOptionDoesNotCountIfAKeyOrMouseButtonWasAlreadyHeld() {
         for (down, up): (CGEventType, CGEventType) in [(.keyDown, .keyUp), (.leftMouseDown, .leftMouseUp)] {
-            var detector = OptionTapDetector()
+            var detector = OptionTapDetector(isKeyDown: { $0 == kVK_ANSI_A })
 
             XCTAssertFalse(detector.handle(down, code: 0, flags: [], at: 1))
             XCTAssertFalse(detector.handle(.flagsChanged, code: kVK_Option, flags: .maskAlternate, at: 1.1))
@@ -35,6 +35,18 @@ final class OptionTapDetectorTests: XCTestCase {
             XCTAssertFalse(detector.handle(.flagsChanged, code: kVK_Option, flags: .maskAlternate, at: 1.4))
             XCTAssertTrue(detector.handle(.flagsChanged, code: kVK_Option, flags: [], at: 1.5))
         }
+    }
+
+    func testOptionTapRecoversAfterMissingAKeyRelease() {
+        var detector = OptionTapDetector(isKeyDown: { $0 == kVK_ANSI_B })
+
+        XCTAssertFalse(detector.handle(.keyDown, code: kVK_ANSI_A, flags: [], at: 1))
+        XCTAssertFalse(detector.handle(.keyDown, code: kVK_ANSI_B, flags: [], at: 1.1))
+        XCTAssertFalse(detector.handle(.flagsChanged, code: kVK_Option, flags: .maskAlternate, at: 2))
+        XCTAssertFalse(detector.handle(.flagsChanged, code: kVK_Option, flags: [], at: 2.1))
+        XCTAssertFalse(detector.handle(.keyUp, code: kVK_ANSI_B, flags: [], at: 2.2))
+        XCTAssertFalse(detector.handle(.flagsChanged, code: kVK_Option, flags: .maskAlternate, at: 3))
+        XCTAssertTrue(detector.handle(.flagsChanged, code: kVK_Option, flags: [], at: 3.1))
     }
 
     func testOtherModifiersDirtyTheTapBeforeOrAfterOptionGoesDown() {

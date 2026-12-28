@@ -14,6 +14,11 @@ struct OptionTapDetector {
     private var candidate: (keyCode: Int, startedAt: Double)?
     private var keysDown: Set<Int> = []
     private var buttonsDown: Set<Int> = []
+    private let isKeyDown: (UInt16) -> Bool
+
+    init(isKeyDown: @escaping (UInt16) -> Bool = { CGEventSource.keyState(.combinedSessionState, key: $0) }) {
+        self.isKeyDown = isKeyDown
+    }
 
     mutating func handle(_ event: CGEvent, type: CGEventType) -> Bool {
         let codeField = [.leftMouseDown, .leftMouseUp, .rightMouseDown, .rightMouseUp, .otherMouseDown, .otherMouseUp]
@@ -43,6 +48,9 @@ struct OptionTapDetector {
         let hasOtherModifiers = !flags.intersection(Self.otherModifiers).isEmpty
         if flags.contains(.maskAlternate) {
             defer { optionIsDown = true }
+            if !optionIsDown {
+                keysDown = keysDown.filter { UInt16(exactly: $0).map(isKeyDown) ?? false }
+            }
             if !optionIsDown, !hasOtherModifiers, keysDown.isEmpty, buttonsDown.isEmpty,
                flags.rawValue & Self.bothOptionSides != Self.bothOptionSides {
                 candidate = (code, time)
