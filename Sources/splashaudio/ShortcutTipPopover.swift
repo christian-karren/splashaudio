@@ -43,24 +43,36 @@ final class ShortcutTipPopover: NSObject, NSPopoverDelegate {
 
 @MainActor
 final class TipContentController: NSViewController {
-    private let instructionLabel = NSTextField(labelWithString: "")
+    private let instruction = NSStackView()
+    private let shortcutLabel = TipContentController.makeLabel("", size: 13.5, weight: .medium)
 
     init(shortcut: Shortcut) {
         super.init(nibName: nil, bundle: nil)
         let icon = NSImageView(image: NSApp.applicationIconImage)
-        let titleLabel = NSTextField(labelWithString: "Talkbot is ready")
-        titleLabel.font = .systemFont(ofSize: 17, weight: .semibold)
-        instructionLabel.font = .systemFont(ofSize: 14)
+        let titleLabel = Self.makeLabel("Talkbot is ready", size: 18, weight: .semibold)
+        let stopLabel = Self.makeLabel("Tap again when you're done", size: 13.5)
+        let tapLabel = Self.makeLabel("Tap", size: 13.5)
+        let suffixLabel = Self.makeLabel("to dictate", size: 13.5)
+        for label in [tapLabel, shortcutLabel, suffixLabel] {
+            instruction.addArrangedSubview(label)
+            label.setAccessibilityElement(false)
+        }
+        instruction.orientation = .horizontal
+        instruction.alignment = .firstBaseline
+        instruction.spacing = 3.5
+        instruction.setAccessibilityElement(true)
+        instruction.setAccessibilityRole(.staticText)
         update(shortcut: shortcut)
 
-        let stack = NSStackView(views: [icon, titleLabel, instructionLabel])
+        let stack = NSStackView(views: [icon, titleLabel, instruction, stopLabel])
         stack.orientation = .vertical
         stack.alignment = .centerX
         stack.spacing = 8
         stack.setCustomSpacing(4, after: titleLabel)
+        stack.setCustomSpacing(4, after: instruction)
         stack.translatesAutoresizingMaskIntoConstraints = false
 
-        let size = NSSize(width: 216, height: 124)
+        let size = NSSize(width: 232, height: 146)
         let view = NSView(frame: NSRect(origin: .zero, size: size))
         self.view = view
         preferredContentSize = size
@@ -76,6 +88,15 @@ final class TipContentController: NSViewController {
     required init?(coder: NSCoder) { nil }
 
     func update(shortcut: Shortcut) {
-        instructionLabel.stringValue = "Tap \(shortcut.label) to dictate"
+        shortcutLabel.stringValue = shortcut.isSoloOption ? "⌥ \(shortcut.label)" : shortcut.label
+        instruction.setAccessibilityValue("Tap \(shortcut.label) to dictate")
+    }
+
+    private static func makeLabel(_ text: String, size: CGFloat, weight: NSFont.Weight = .regular) -> NSTextField {
+        let label = NSTextField(labelWithString: text)
+        let system = NSFont.systemFont(ofSize: size, weight: weight)
+        label.font = system.fontDescriptor.withDesign(.rounded).flatMap { NSFont(descriptor: $0, size: size) } ?? system
+        label.textColor = .labelColor
+        return label
     }
 }

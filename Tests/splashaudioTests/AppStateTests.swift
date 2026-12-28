@@ -163,7 +163,7 @@ final class AppStateTests: XCTestCase {
     }
 
     @MainActor
-    func testShortcutTipShowsOnlyTheTitleAndTheDisplayedShortcut() {
+    func testShortcutTipShowsTheTitleAndBothInstructions() {
         _ = NSApplication.shared
         let tip = TipContentController(shortcut: .standard)
         func visibleLabels(in view: NSView) -> [String] {
@@ -173,11 +173,15 @@ final class AppStateTests: XCTestCase {
             return view.subviews.flatMap { visibleLabels(in: $0) }
         }
 
-        XCTAssertEqual(visibleLabels(in: tip.view), ["Talkbot is ready", "Tap Option to dictate"])
+        XCTAssertEqual(visibleLabels(in: tip.view), [
+            "Talkbot is ready", "Tap", "⌥ Option", "to dictate", "Tap again when you're done",
+        ])
 
         let chosen = Shortcut(keyCode: 96, modifiers: 0, key: "F5")
         tip.update(shortcut: chosen)
-        XCTAssertEqual(visibleLabels(in: tip.view), ["Talkbot is ready", "Tap F5 to dictate"])
+        XCTAssertEqual(visibleLabels(in: tip.view), [
+            "Talkbot is ready", "Tap", "F5", "to dictate", "Tap again when you're done",
+        ])
     }
 
     func testModelProgressDistinguishesDownloadFromLoading() {
