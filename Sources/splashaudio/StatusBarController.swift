@@ -346,6 +346,14 @@ final class StatusBarController: NSObject, NSMenuDelegate {
             face.close()
             for x in [8.35, 12.9] {
                 face.appendOval(in: NSRect(x: x, y: 4.5, width: 2.9, height: 3.65))
+                face.move(to: NSPoint(x: x + 1.45, y: 4.95))
+                face.curve(to: NSPoint(x: x + 1.45, y: 7.7),
+                           controlPoint1: NSPoint(x: x + 0.07, y: 5.08),
+                           controlPoint2: NSPoint(x: x + 0.07, y: 7.57))
+                face.curve(to: NSPoint(x: x + 1.45, y: 4.95),
+                           controlPoint1: NSPoint(x: x + 0.99, y: 7.04),
+                           controlPoint2: NSPoint(x: x + 0.99, y: 5.61))
+                face.close()
             }
 
             let mouth = NSBezierPath(roundedRect: NSRect(x: 8, y: 9.7, width: 7.9, height: 4.45),
