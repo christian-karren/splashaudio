@@ -57,13 +57,13 @@ final class AppStateTests: XCTestCase {
         ), .available(.external(42)))
         XCTAssertEqual(AppState.idle.dictationStart(
             setupIsKey: false, microphoneGranted: true, accessibilityGranted: false, externalTarget: 42
-        ), .blocked("Allow Accessibility in Splash Audio Setup to dictate into other apps."))
+        ), .blocked("Allow Accessibility in Talkbot Setup to dictate into other apps."))
         XCTAssertEqual(AppState.idle.dictationStart(
             setupIsKey: false, microphoneGranted: true, accessibilityGranted: true, externalTarget: nil
-        ), .blocked("Open Splash Audio Setup to practice, or focus another app to dictate there."))
+        ), .blocked("Open Talkbot Setup to practice, or focus another app to dictate there."))
         XCTAssertEqual(AppState.idle.dictationStart(
             setupIsKey: true, microphoneGranted: false, accessibilityGranted: true, externalTarget: 42
-        ), .blocked("Allow Microphone access in Splash Audio Setup to record."))
+        ), .blocked("Allow Microphone access in Talkbot Setup to record."))
         for state in [AppState.modelFailed("Offline"), .recording, .transcribing] {
             XCTAssertEqual(state.dictationStart(
                 setupIsKey: true, microphoneGranted: true, accessibilityGranted: true, externalTarget: 42

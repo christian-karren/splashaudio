@@ -85,12 +85,12 @@ final class SetupWindowController: NSWindowController, NSWindowDelegate {
             defer: false
         )
         super.init(window: window)
-        window.title = "Splash Audio Setup"
+        window.title = "Talkbot Setup"
         window.delegate = self
         window.isReleasedWhenClosed = false
         window.center()
 
-        let title = NSTextField(labelWithString: "Welcome to Splash Audio")
+        let title = NSTextField(labelWithString: "Welcome to Talkbot")
         title.font = .systemFont(ofSize: 20, weight: .semibold)
         let description = NSTextField(wrappingLabelWithString: "Get ready to dictate from your Mac’s menu bar.")
         description.textColor = .secondaryLabelColor
@@ -142,14 +142,14 @@ final class SetupWindowController: NSWindowController, NSWindowDelegate {
     ) {
         microphone.update(complete: progress.microphoneGranted, detail: progress.microphoneGranted
             ? "Microphone access granted."
-            : "Allow Splash Audio to listen when you dictate.")
+            : "Allow Talkbot to listen when you dictate.")
         microphoneButton.title = progress.microphoneStatus == .notDetermined
             ? "Grant Microphone Access…" : "Open Microphone Settings…"
         microphoneButton.isHidden = progress.microphoneGranted
 
         accessibility.update(complete: progress.accessibilityGranted, detail: progress.accessibilityGranted
             ? "Accessibility access granted."
-            : "Allow Splash Audio to insert your words into other apps. Turn it on in Settings, or use + to add it.")
+            : "Allow Talkbot to insert your words into other apps. Turn it on in Settings, or use + to add it.")
         accessibilityButton.isHidden = progress.accessibilityGranted
 
         switch progress.model {
@@ -191,7 +191,7 @@ final class SetupWindowController: NSWindowController, NSWindowDelegate {
         resetAccessibilityButton.isEnabled = !isResetting
         if canReset {
             accessibility.update(complete: false,
-                detail: "If Splash Audio is already on, macOS may be holding an old permission. Reset it, then turn Splash Audio on again.")
+                detail: "If Talkbot is already on, macOS may be holding an old permission. Reset it, then turn Talkbot on again.")
         }
     }
 

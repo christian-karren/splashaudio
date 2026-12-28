@@ -42,6 +42,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     )
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        let launchedAtLogin = LoginItem.launchedApp(with: NSAppleEventManager.shared().currentAppleEvent)
+        Task {
+            do {
+                try await installation.trashPreviousAppOnLaunch(terminate: Self.terminatePreviousApp)
+            } catch {
+                NSLog("splashaudio: couldn't move the previous app to Trash: \(error)")
+            }
+            finishLaunching(launchedAtLogin: launchedAtLogin)
+        }
+    }
+
+    private func finishLaunching(launchedAtLogin: Bool) {
         guard claimPrimaryInstance() else { return }
 
         statusBar = StatusBarController()
@@ -95,7 +107,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         refreshPermissions()
         loadModel()
-        let launchedAtLogin = LoginItem.launchedApp(with: NSAppleEventManager.shared().currentAppleEvent)
         if launchedAtLogin && accessibilityGranted && microphoneGranted {
             NSApp.setActivationPolicy(.accessory)
         } else {
@@ -115,6 +126,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 }
             }
         }
+    }
+
+    private static func terminatePreviousApp(at url: URL, identifier: String) async -> Bool {
+        let path = url.resolvingSymlinksInPath().path
+        let running = NSRunningApplication.runningApplications(withBundleIdentifier: identifier).filter {
+            !$0.isTerminated && $0.bundleURL?.resolvingSymlinksInPath().path == path
+        }
+        for app in running {
+            app.terminate()
+        }
+
+        let deadline = ContinuousClock.now + .seconds(5)
+        while running.contains(where: { !$0.isTerminated }) {
+            guard ContinuousClock.now < deadline else { return false }
+            do { try await Task.sleep(for: .milliseconds(100)) }
+            catch { return false }
+        }
+        return true
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
@@ -143,7 +172,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             instanceLock = try InstanceLock.acquire(identifier: identifier)
         } catch {
             let alert = NSAlert()
-            alert.messageText = "Splash Audio couldn’t start"
+            alert.messageText = "Talkbot couldn’t start"
             alert.informativeText = error.localizedDescription
             alert.runModal()
             NSApp.terminate(nil)
@@ -223,8 +252,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard let window = setupWindow?.window else { return }
         let alert = NSAlert()
         alert.messageText = installation.replacesExistingApp
-            ? "Replace the older copy in Applications?" : "Copy Splash Audio to Applications?"
-        alert.informativeText = "Splash Audio will reopen from Applications. The copy you opened will not be deleted."
+            ? "Replace the older copy in Applications?" : "Copy Talkbot to Applications?"
+        alert.informativeText = "Talkbot will reopen from Applications. The copy you opened will not be deleted."
         alert.addButton(withTitle: installation.replacesExistingApp ? "Replace" : "Copy")
         alert.addButton(withTitle: "Cancel")
         alert.beginSheetModal(for: window) { [weak self] response in
@@ -409,8 +438,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         } else if let window = setupWindow?.window {
             refreshState()
             let alert = NSAlert()
-            alert.messageText = "Couldn’t reset Splash Audio’s permission"
-            alert.informativeText = "In Accessibility settings, remove the old Splash Audio entry with −, then add the copy in Applications with + and turn it on."
+            alert.messageText = "Couldn’t reset Talkbot’s permission"
+            alert.informativeText = "In Accessibility settings, remove the old Talkbot entry with −, then add the copy in Applications with + and turn it on."
             alert.beginSheetModal(for: window)
         }
     }
