@@ -27,8 +27,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var hotkeyRegistration = HotkeyRegistration()
     private var permissionTimer: Timer?
     private var permissionsWindow: PermissionsWindowController?
-    private var inputMonitoringGranted: Bool?
-    private var permissionsGranted: Bool { microphoneGranted && accessibilityGranted && inputMonitoringGranted != false }
+    private var permissionsGranted: Bool { microphoneGranted && accessibilityGranted }
     private let shortcutTip = ShortcutTipPopover()
     private var wantsShortcutTip = false
     private static let hasSeenShortcutTipKey = "HasSeenShortcutTip"
@@ -246,7 +245,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             controller.onOpenAccessibility = { [weak self] in self?.openAccessibilitySettings() }
             controller.onResetAccessibility = { [weak self] in self?.resetAccessibility() }
             controller.onGrantMicrophone = { [weak self] in self?.requestMicrophoneAccess() }
-            controller.onGrantInputMonitoring = { [weak self] in self?.requestInputMonitoringAccess() }
             controller.onInstall = { [weak self] in self?.installInApplications() }
             controller.onClose = { NSApp.setActivationPolicy(.accessory) }
             permissionsWindow = controller
@@ -325,8 +323,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         hotkey.shortcut = chosen ?? previous
         hotkeyRegistration = HotkeyRegistration()
         retryHotkeyRegistration(reportFailure: chosen != nil)
+        refreshPermissions()
         if let chosen {
-            if hotkeyRegistration.isRegistered || (chosen.isSoloOption && !CGPreflightListenEventAccess()) {
+            if hotkeyRegistration.isRegistered || (chosen.isSoloOption && !accessibilityGranted) {
                 chosen.save()
             } else {
                 hotkey.shortcut = previous
@@ -334,8 +333,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 statusBar.showDictationNotice("\(chosen.label) is in use by another app — keeping \(previous.label).")
             }
         }
-        refreshPermissions()
-        if chosen?.isSoloOption == true && inputMonitoringGranted == false { showPermissions() }
+        if chosen?.isSoloOption == true && !accessibilityGranted { showPermissions() }
         shortcutTip.updateShortcut()
         refreshState()
     }
@@ -399,7 +397,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         permissionsWindow?.update(
             microphoneStatus: microphoneStatus,
             accessibilityGranted: accessibilityGranted,
-            inputMonitoringGranted: inputMonitoringGranted,
             canReset: showAccessibilityRecovery, isResetting: resettingAccessibility
         )
         if modelState?.modelFailureDetail != nil {
@@ -412,7 +409,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         appState.resolvingAvailability(
             accessibilityGranted: accessibilityGranted,
             microphoneGranted: microphoneGranted,
-            inputMonitoringGranted: inputMonitoringGranted != false,
             hotkeyRegistered: hotkeyRegistration.isRegistered
         )
     }
@@ -420,17 +416,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func refreshPermissions() {
         let accessibility = AXIsProcessTrusted()
         let microphone = AVCaptureDevice.authorizationStatus(for: .audio)
-        let inputMonitoring = hotkey?.shortcut.isSoloOption == true ? CGPreflightListenEventAccess() : nil
         if accessibility { accessibilityRecovery.clear() }
         let canReset = !accessibility && accessibilityRecovery.canReset()
         guard accessibilityGranted != accessibility || microphoneStatus != microphone
-                || inputMonitoringGranted != inputMonitoring
                 || showAccessibilityRecovery != canReset else { return }
         let previouslyGranted = permissionsGranted
         showAccessibilityRecovery = canReset
         accessibilityGranted = accessibility
         microphoneStatus = microphone
-        inputMonitoringGranted = inputMonitoring
         if permissionsGranted && !previouslyGranted, let controller = permissionsWindow {
             controller.close()
             permissionsWindow = nil
@@ -448,14 +441,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSWorkspace.shared.open(url)
         refreshPermissions()
         refreshState()
-    }
-
-    private func requestInputMonitoringAccess() {
-        if !CGRequestListenEventAccess() {
-            let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ListenEvent")!
-            NSWorkspace.shared.open(url)
-        }
-        refreshPermissions()
     }
 
     private func resetAccessibility() {

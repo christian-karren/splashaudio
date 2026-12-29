@@ -208,14 +208,28 @@ final class AppStateTests: XCTestCase {
         }
     }
 
-    func testMissingInputMonitoringExplainsWhyOptionIsUnavailable() {
-        let state = AppState.idle.resolvingAvailability(
-            accessibilityGranted: true, microphoneGranted: true, inputMonitoringGranted: false, hotkeyRegistered: false
-        )
-        XCTAssertEqual(state, .needsInputMonitoring)
-        XCTAssertEqual(state.menuBarAppearance, .warning)
-        XCTAssertTrue(state.title.contains("Input Monitoring"))
-        XCTAssertFalse(state.canStartRecording)
+    func testOptionBecomesReadyWhenAccessibilityIsGrantedWhileRunning() {
+        var registration = HotkeyRegistration()
+        var accessibilityGranted = false
+
+        func state() -> AppState {
+            AppState.idle.resolvingAvailability(
+                accessibilityGranted: accessibilityGranted,
+                microphoneGranted: true,
+                hotkeyRegistered: registration.isRegistered
+            )
+        }
+
+        XCTAssertFalse(registration.attempt { accessibilityGranted })
+        XCTAssertEqual(state(), .needsAccessibility)
+        XCTAssertEqual(state().menuBarAppearance, .warning)
+        XCTAssertFalse(state().canStartRecording)
+
+        accessibilityGranted = true
+        XCTAssertEqual(state(), .hotkeyUnavailable)
+        XCTAssertTrue(registration.attempt { accessibilityGranted })
+        XCTAssertEqual(state(), .idle)
+        XCTAssertTrue(state().canStartRecording)
     }
 
     func testRecordingIsAllowedWhileTheModelLoads() {
