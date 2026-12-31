@@ -19,16 +19,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var clipboardRestoreID: UUID?
 
     private var accessibilityGranted = false
-    private var accessibilityRecovery = AccessibilityRecovery()
-    private var showAccessibilityRecovery = false
-    private var resettingAccessibility = false
     private var microphoneStatus: AVAuthorizationStatus = .notDetermined
+    private var requestingMicrophone = false
     private var microphoneGranted: Bool { microphoneStatus == .authorized }
     private var hotkeyRegistration = HotkeyRegistration()
     private var permissionTimer: Timer?
-    private var permissionsWindow: PermissionsWindowController?
     private var permissionsGranted: Bool { microphoneGranted && accessibilityGranted }
     private let shortcutTip = ShortcutTipPopover()
+    private var onboardingStep: OnboardingStep {
+        OnboardingStep(microphone: microphoneStatus, accessibilityGranted: accessibilityGranted, previous: shortcutTip.step)
+    }
+    private var wantsPermissions = false
     private var wantsShortcutTip = false
     private static let hasSeenShortcutTipKey = "HasSeenShortcutTip"
     private var shortcutRecorder: ShortcutRecorderWindowController?
@@ -65,6 +66,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         statusBar.onCopyLastDictation = { [weak self] text in self?.paster.copy(text) }
         statusBar.onChangeShortcut = { [weak self] in self?.changeShortcut() }
         statusBar.onToggleLaunchAtLogin = { [weak self] in self?.toggleLaunchAtLogin() }
+        shortcutTip.onPermissionClick = { [weak self] in self?.handlePermissionClick() }
 
         recorder = AudioRecorder()
         transcriber = Transcriber()
@@ -74,7 +76,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         hotkey.onPress = { [weak self] time in
             guard let self else { return }
             self.refreshPermissions()
-            self.shortcutTip.close()
+            self.shortcutTip.closeReady()
             let start = (self.clipboardRestoreID == nil ? self.state : .idle).dictationStart(
                 modelState: self.modelState,
                 microphoneGranted: self.microphoneGranted,
@@ -120,6 +122,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 if !self.hotkeyRegistration.isRegistered {
                     self.retryHotkeyRegistration(reportFailure: false)
                 }
+                self.showPermissionsIfRequested()
                 self.showShortcutTipIfPossible()
             }
         }
@@ -153,7 +156,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidBecomeActive(_ notification: Notification) {
         guard statusBar != nil else { return }
-        accessibilityRecovery.returnedToTalkbot()
         refreshPermissions()
         retryHotkeyRegistration(reportFailure: false)
     }
@@ -233,33 +235,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func showShortcutTipIfPossible() {
         guard wantsShortcutTip, permissionsGranted, hotkeyRegistration.isRegistered,
               modelState?.modelFailureDetail == nil, let anchor = statusBar.item.button,
-              shortcutTip.show(anchoredTo: anchor) else { return }
+              shortcutTip.show(anchoredTo: anchor, step: .ready) else { return }
         wantsShortcutTip = false
         UserDefaults.standard.set(true, forKey: Self.hasSeenShortcutTipKey)
     }
 
     private func showPermissions() {
-        guard !permissionsGranted else { return }
-        if permissionsWindow == nil {
-            let controller = PermissionsWindowController(offersInstall: installation.canOfferInstall)
-            controller.onOpenAccessibility = { [weak self] in self?.openAccessibilitySettings() }
-            controller.onResetAccessibility = { [weak self] in self?.resetAccessibility() }
-            controller.onGrantMicrophone = { [weak self] in self?.requestMicrophoneAccess() }
-            controller.onInstall = { [weak self] in self?.installInApplications() }
-            controller.onClose = { NSApp.setActivationPolicy(.accessory) }
-            permissionsWindow = controller
+        wantsPermissions = !permissionsGranted
+        showPermissionsIfRequested()
+    }
+
+    private func showPermissionsIfRequested() {
+        guard wantsPermissions else { return }
+        if permissionsGranted {
+            wantsPermissions = false
+            return
         }
-        refreshState()
-        if NSApp.activationPolicy() != .regular {
-            NSApp.setActivationPolicy(.regular)
-        }
-        DispatchQueue.main.async { [weak self] in
-            guard let self, !self.permissionsGranted, let controller = self.permissionsWindow else { return }
-            NSApp.activate()
-            controller.showWindow(nil)
-            controller.window?.makeKeyAndOrderFront(nil)
-            controller.window?.orderFrontRegardless()
-        }
+        guard let anchor = statusBar.item.button else { return }
+        let step = onboardingStep
+        let wasShowingMicrophone = shortcutTip.isShown && shortcutTip.step == .microphone
+        guard shortcutTip.show(anchoredTo: anchor, step: step) else { return }
+        wantsPermissions = false
+        if step == .microphone, !wasShowingMicrophone { requestMicrophoneAccess() }
     }
 
     private func installInApplications() {
@@ -270,14 +267,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         alert.informativeText = "Talkbot will reopen from Applications. The copy you opened will not be deleted."
         alert.addButton(withTitle: installation.replacesExistingApp ? "Replace" : "Copy")
         alert.addButton(withTitle: "Cancel")
-        if let window = permissionsWindow?.window, window.isVisible {
-            alert.beginSheetModal(for: window) { [weak self] response in
-                self?.completeInstall(response)
-            }
-        } else {
-            NSApp.activate()
-            completeInstall(alert.runModal())
-        }
+        NSApp.activate()
+        completeInstall(alert.runModal())
     }
 
     private func completeInstall(_ response: NSApplication.ModalResponse) {
@@ -288,12 +279,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             NSApp.terminate(nil)
         } catch {
             let failure = NSAlert(error: error)
-            if let window = permissionsWindow?.window, window.isVisible {
-                failure.beginSheetModal(for: window)
-            } else {
-                NSApp.activate()
-                failure.runModal()
-            }
+            NSApp.activate()
+            failure.runModal()
         }
     }
 
@@ -379,6 +366,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func setModelState(_ modelState: AppState?) {
         self.modelState = modelState
+        if modelState?.modelFailureDetail != nil { shortcutTip.closeReady() }
         refreshState()
     }
 
@@ -394,14 +382,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             presentedState,
             needsPermissions: !permissionsGranted
         )
-        permissionsWindow?.update(
-            microphoneStatus: microphoneStatus,
-            accessibilityGranted: accessibilityGranted,
-            canReset: showAccessibilityRecovery, isResetting: resettingAccessibility
-        )
-        if modelState?.modelFailureDetail != nil {
-            shortcutTip.close()
-        }
         showShortcutTipIfPossible()
     }
 
@@ -416,78 +396,39 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func refreshPermissions() {
         let accessibility = AXIsProcessTrusted()
         let microphone = AVCaptureDevice.authorizationStatus(for: .audio)
-        if accessibility { accessibilityRecovery.clear() }
-        let canReset = !accessibility && accessibilityRecovery.canReset()
-        guard accessibilityGranted != accessibility || microphoneStatus != microphone
-                || showAccessibilityRecovery != canReset else { return }
-        let previouslyGranted = permissionsGranted
-        showAccessibilityRecovery = canReset
+        guard accessibilityGranted != accessibility || microphoneStatus != microphone else { return }
         accessibilityGranted = accessibility
         microphoneStatus = microphone
-        if permissionsGranted && !previouslyGranted, let controller = permissionsWindow {
-            controller.close()
-            permissionsWindow = nil
-            NSApp.setActivationPolicy(.accessory)
+        let completingOnboarding = shortcutTip.isShown && permissionsGranted
+        if completingOnboarding {
             wantsShortcutTip = true
-        } else if !permissionsGranted {
-            shortcutTip.close()
+            retryHotkeyRegistration(reportFailure: false)
+        } else if shortcutTip.isShown {
+            showPermissions()
         }
         refreshState()
+        if completingOnboarding, wantsShortcutTip { shortcutTip.closePermissions() }
     }
 
-    private func openAccessibilitySettings() {
-        accessibilityRecovery.openedSettings()
-        let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!
-        NSWorkspace.shared.open(url)
+    private func handlePermissionClick() {
+        let clickedStep = shortcutTip.step
         refreshPermissions()
-        refreshState()
-    }
-
-    private func resetAccessibility() {
-        refreshPermissions()
-        guard !accessibilityGranted, showAccessibilityRecovery, !resettingAccessibility,
-              let identifier = Bundle.main.bundleIdentifier else { return }
-        resettingAccessibility = true
-        refreshState()
-        let reset = Process()
-        reset.executableURL = URL(fileURLWithPath: "/usr/bin/tccutil")
-        reset.arguments = ["reset", "Accessibility", identifier]
-        reset.terminationHandler = { [weak self] process in
-            let success = process.terminationReason == .exit && process.terminationStatus == 0
-            Task { @MainActor [weak self] in self?.finishAccessibilityReset(success: success) }
-        }
-        do {
-            try reset.run()
-        } catch {
-            finishAccessibilityReset(success: false)
-        }
-    }
-
-    private func finishAccessibilityReset(success: Bool) {
-        resettingAccessibility = false
-        if success {
-            accessibilityRecovery.clear()
-            let prompt = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true]
-            _ = AXIsProcessTrustedWithOptions(prompt as CFDictionary)
-            openAccessibilitySettings()
-        } else if let window = permissionsWindow?.window {
-            refreshState()
-            let alert = NSAlert()
-            alert.messageText = "Couldn’t reset Talkbot’s permission"
-            alert.informativeText = "In Accessibility settings, remove the old Talkbot entry with −, then add the copy in Applications with + and turn it on."
-            alert.beginSheetModal(for: window)
+        guard clickedStep == shortcutTip.step else { return }
+        let step = onboardingStep
+        if step == .microphone {
+            requestMicrophoneAccess()
+        } else if let url = step.settingsURL {
+            shortcutTip.update(step: step.openingSettings(succeeded: NSWorkspace.shared.open(url)))
         }
     }
 
     private func requestMicrophoneAccess() {
-        if AVCaptureDevice.authorizationStatus(for: .audio) == .notDetermined {
-            Task { [weak self] in
-                _ = await AVCaptureDevice.requestAccess(for: .audio)
-                self?.refreshPermissions()
-            }
-        } else {
-            let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone")!
-            NSWorkspace.shared.open(url)
+        guard !requestingMicrophone, microphoneStatus == .notDetermined else { return }
+        requestingMicrophone = true
+        Task { [weak self] in
+            _ = await AVCaptureDevice.requestAccess(for: .audio)
+            self?.requestingMicrophone = false
+            self?.refreshPermissions()
         }
     }
 
