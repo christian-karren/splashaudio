@@ -15,7 +15,6 @@ enum AppState: Equatable {
     case modelFailed(String)
     case needsAccessibility
     case needsMicrophone
-    case needsInputMonitoring
     case hotkeyUnavailable
     case idle
     case recording
@@ -29,7 +28,6 @@ enum AppState: Equatable {
         case .modelFailed: return "Couldn’t load the speech model"
         case .needsAccessibility: return "Needs Accessibility permission"
         case .needsMicrophone: return "Needs Microphone permission"
-        case .needsInputMonitoring: return "Needs Input Monitoring permission to detect Option"
         case .hotkeyUnavailable: return "\(Shortcut.current.label) is in use — change shortcuts or free it in the other app."
         case .idle: return "Ready — \(Shortcut.current.label) to dictate"
         case .recording: return "Recording — tap \(Shortcut.current.label) to stop, Esc to cancel"
@@ -83,7 +81,7 @@ enum AppState: Equatable {
     var menuBarAppearance: MenuBarAppearance {
         switch self {
         case .loading: return .loading
-        case .modelFailed, .needsAccessibility, .needsMicrophone, .needsInputMonitoring, .hotkeyUnavailable, .error: return .warning
+        case .modelFailed, .needsAccessibility, .needsMicrophone, .hotkeyUnavailable, .error: return .warning
         case .idle, .noSpeech: return .ready
         case .recording: return .recording
         case .transcribing: return .transcribing
@@ -91,12 +89,11 @@ enum AppState: Equatable {
     }
 
     func resolvingAvailability(
-        accessibilityGranted: Bool, microphoneGranted: Bool, inputMonitoringGranted: Bool = true, hotkeyRegistered: Bool
+        accessibilityGranted: Bool, microphoneGranted: Bool, hotkeyRegistered: Bool
     ) -> Self {
         guard canStartRecording else { return self }
         if !microphoneGranted { return .needsMicrophone }
         if !accessibilityGranted { return .needsAccessibility }
-        if !inputMonitoringGranted { return .needsInputMonitoring }
         if !hotkeyRegistered { return .hotkeyUnavailable }
         return self
     }

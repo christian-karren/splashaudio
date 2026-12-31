@@ -64,10 +64,10 @@ final class HotkeyManager {
     }
 
     private func registerOptionTap(reportFailure: Bool) -> Bool {
-        guard CGPreflightListenEventAccess() else { return false }
+        guard AXIsProcessTrusted() else { return false }
         let mask = OptionTapDetector.eventTypes.reduce(CGEventMask(0)) { $0 | (1 << $1.rawValue) }
         guard let tap = CGEvent.tapCreate(
-            tap: .cgSessionEventTap, place: .headInsertEventTap, options: .listenOnly,
+            tap: .cgSessionEventTap, place: .headInsertEventTap, options: .defaultTap,
             eventsOfInterest: mask,
             callback: { _, type, event, userData in
                 guard let userData else { return Unmanaged.passUnretained(event) }

@@ -50,8 +50,7 @@ Run packaging from a macOS desktop session. If macOS asks to let your terminal c
 ## One-time permissions
 
 1. **Microphone**: Choose **Grant Access…** in the permissions window, then click **Allow** in the macOS prompt. If you previously declined, choose **Open Settings…** in the Microphone row and enable **Talkbot**.
-2. **Accessibility** (required for Talkbot to paste at the cursor): Choose **Open Settings…** in the Accessibility row and enable **Talkbot**. If it's missing, click `+` and add `/Applications/Talkbot.app`.
-3. **Input Monitoring** (for the Option shortcut): Choose **Open Settings…** in the Input Monitoring row and enable **Talkbot**. If macOS asks, quit and reopen Talkbot. Custom shortcuts such as **⌘⇧;** don't need this permission.
+2. **Accessibility** (required to detect solo Option taps and paste at the cursor): Choose **Open Settings…** in the Accessibility row and enable **Talkbot**. If it's missing, click `+` and add `/Applications/Talkbot.app`.
 
 If the switch is already on but Talkbot still shows Accessibility as missing, return to the permissions window and choose **Reset & Re-grant**. This clears only Talkbot’s Accessibility entry. Add the copy in Applications and turn it on again. If macOS asks you to quit and reopen after a permission change, do so. If the menu says the shortcut is unavailable, free it in the app using it (Talkbot retries automatically) or choose **Fix Shortcut…**.
 
