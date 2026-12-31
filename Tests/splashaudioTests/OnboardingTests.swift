@@ -134,6 +134,25 @@ final class OnboardingTests: XCTestCase {
         XCTAssertEqual(highlight(1.95, index: 1), 1)
     }
 
+    @MainActor
+    func testShimmerUsesReadableLabelColorAtRestInLightAndDark() throws {
+        _ = NSApplication.shared
+        let field = ShimmeringText()
+        for name in [NSAppearance.Name.aqua, .darkAqua] {
+            let appearance = try XCTUnwrap(NSAppearance(named: name))
+            field.appearance = appearance
+            field.update(text: "Click here to open Settings", shimmers: true)
+            appearance.performAsCurrentDrawingAppearance {
+                let labelColor = NSColor.labelColor.withAlphaComponent(0.65).usingColorSpace(.sRGB)
+                let restingColor = field.textColor?.usingColorSpace(.sRGB)
+                XCTAssertNotNil(restingColor)
+                XCTAssertEqual(restingColor, labelColor)
+            }
+            field.update(text: "Turn on Talkbot", shimmers: false)
+            XCTAssertEqual(field.textColor, .labelColor)
+        }
+    }
+
     func testShimmerColorInterpolationAndInvalidTiming() {
         XCTAssertEqual(ShimmerTiming.interpolate(from: 0.2, to: 1, highlight: 0), 0.2)
         XCTAssertEqual(ShimmerTiming.interpolate(from: 0.2, to: 1, highlight: 0.5), 0.6, accuracy: 0.00001)

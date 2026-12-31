@@ -34,6 +34,8 @@ enum ShimmerTiming {
 
 @MainActor
 final class ShimmeringText: NSTextField {
+    private static let restingAlpha: CGFloat = 0.65
+
     private var text = ""
     private var shimmers = false
     private var timer: Timer?
@@ -55,7 +57,9 @@ final class ShimmeringText: NSTextField {
         self.shimmers = shimmers
         stringValue = text
         setAccessibilityValue(text)
-        textColor = shimmers ? .secondaryLabelColor : .labelColor
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            textColor = shimmers ? NSColor.labelColor.withAlphaComponent(Self.restingAlpha) : .labelColor
+        }
         updateTimer()
     }
 
@@ -100,18 +104,14 @@ final class ShimmeringText: NSTextField {
     private func render(at elapsed: TimeInterval) {
         guard let font else { return }
         effectiveAppearance.performAsCurrentDrawingAppearance {
-            guard let muted = NSColor.secondaryLabelColor.usingColorSpace(.sRGB),
-                  let foreground = NSColor.labelColor.usingColorSpace(.sRGB) else { return }
+            guard let foreground = NSColor.labelColor.withAlphaComponent(1).usingColorSpace(.sRGB) else { return }
             let result = NSMutableAttributedString(string: text, attributes: [.font: font])
             let count = text.count
             var offset = 0
             for (index, character) in text.enumerated() {
                 let highlight = ShimmerTiming.highlight(at: elapsed, index: index, count: count)
-                let mix = ShimmerTiming.interpolate
-                let color = NSColor(srgbRed: mix(muted.redComponent, foreground.redComponent, highlight),
-                                    green: mix(muted.greenComponent, foreground.greenComponent, highlight),
-                                    blue: mix(muted.blueComponent, foreground.blueComponent, highlight),
-                                    alpha: mix(muted.alphaComponent, foreground.alphaComponent, highlight))
+                let alpha = ShimmerTiming.interpolate(from: Self.restingAlpha, to: foreground.alphaComponent, highlight: highlight)
+                let color = foreground.withAlphaComponent(alpha)
                 let length = character.utf16.count
                 result.addAttribute(.foregroundColor, value: color, range: NSRange(location: offset, length: length))
                 offset += length
