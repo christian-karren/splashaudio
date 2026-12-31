@@ -236,10 +236,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard wantsShortcutTip, permissionsGranted, hotkeyRegistration.isRegistered,
               modelState?.modelFailureDetail == nil, let anchor = statusBar.item.button,
               shortcutTip.show(anchoredTo: anchor, step: .ready) else { return }
-        markShortcutTipSeen()
-    }
-
-    private func markShortcutTipSeen() {
         wantsShortcutTip = false
         UserDefaults.standard.set(true, forKey: Self.hasSeenShortcutTipKey)
     }
@@ -403,15 +399,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard accessibilityGranted != accessibility || microphoneStatus != microphone else { return }
         accessibilityGranted = accessibility
         microphoneStatus = microphone
-        if shortcutTip.isShown {
-            if permissionsGranted {
-                shortcutTip.update(step: .ready)
-                markShortcutTipSeen()
-            } else {
-                showPermissions()
-            }
+        let completingOnboarding = shortcutTip.isShown && permissionsGranted
+        if completingOnboarding {
+            wantsShortcutTip = true
+            retryHotkeyRegistration(reportFailure: false)
+        } else if shortcutTip.isShown {
+            showPermissions()
         }
         refreshState()
+        if completingOnboarding, wantsShortcutTip { shortcutTip.closePermissions() }
     }
 
     private func handlePermissionClick() {

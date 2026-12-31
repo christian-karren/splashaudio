@@ -32,6 +32,10 @@ final class ShortcutTipPopover: NSObject, NSPopoverDelegate {
         if step == .ready { popover.close() }
     }
 
+    func closePermissions() {
+        if step != .ready { popover.close() }
+    }
+
     func update(step: OnboardingStep) {
         guard self.step != step else { return }
         self.step = step
