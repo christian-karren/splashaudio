@@ -54,12 +54,16 @@ final class ShortcutTipPopover: NSObject, NSPopoverDelegate {
     private func updateWindowBehavior() {
         guard popover.isShown else { return }
         if step == .ready {
-            if let readyHidesOnDeactivate { content.view.window?.hidesOnDeactivate = readyHidesOnDeactivate }
+            if let window = content.view.window {
+                if let readyHidesOnDeactivate { window.hidesOnDeactivate = readyHidesOnDeactivate }
+                if window.firstResponder === content.view { window.makeFirstResponder(nil) }
+            }
             if clickMonitors.isEmpty { monitorOutsideClicks() }
         } else {
             if let window = content.view.window {
                 if readyHidesOnDeactivate == nil { readyHidesOnDeactivate = window.hidesOnDeactivate }
                 window.hidesOnDeactivate = false
+                window.makeFirstResponder(content.view)
             }
             removeOutsideClickMonitors()
         }
@@ -147,6 +151,7 @@ final class TipContentController: NSViewController {
         secondLine.isHidden = step.secondLine == nil
         secondLine.stringValue = step.secondLine ?? ""
         surface.onClick = step == .ready ? nil : { [weak self] in self?.onPermissionClick?() }
+        surface.permissionLabel = [step.title, step.firstLine, step.secondLine].compactMap { $0 }.joined(separator: ". ")
         surface.settingsLink = step.settingsURL != nil
     }
 
@@ -168,6 +173,7 @@ final class TipContentController: NSViewController {
 @MainActor
 private final class TipContentView: NSView {
     var onClick: (() -> Void)?
+    var permissionLabel = ""
     var settingsLink = false {
         didSet { window?.invalidateCursorRects(for: self) }
     }
@@ -178,6 +184,34 @@ private final class TipContentView: NSView {
     }
 
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { onClick != nil }
+
+    override var acceptsFirstResponder: Bool { onClick != nil }
+
+    override func isAccessibilityElement() -> Bool { onClick != nil }
+
+    override func accessibilityRole() -> NSAccessibility.Role? {
+        onClick == nil ? super.accessibilityRole() : .button
+    }
+
+    override func accessibilityLabel() -> String? {
+        onClick == nil ? super.accessibilityLabel() : permissionLabel
+    }
+
+    override func accessibilityPerformPress() -> Bool {
+        guard let onClick else { return false }
+        onClick()
+        return true
+    }
+
+    override func keyDown(with event: NSEvent) {
+        guard onClick != nil else { super.keyDown(with: event); return }
+        switch event.charactersIgnoringModifiers {
+        case "\r", "\u{3}", " ":
+            if !event.isARepeat { _ = accessibilityPerformPress() }
+        default:
+            super.keyDown(with: event)
+        }
+    }
 
     override func mouseDown(with event: NSEvent) {
         if onClick == nil { super.mouseDown(with: event) }

@@ -82,6 +82,41 @@ final class OnboardingTests: XCTestCase {
         XCTAssertEqual(labels(in: surface), ["Talkbot is ready", "Tap", "⌥ Option", "to dictate", "Tap again when you're done"])
     }
 
+    @MainActor
+    func testPermissionSurfaceSupportsAccessibilityPressAndKeyboardActivation() throws {
+        _ = NSApplication.shared
+        let tip = TipContentController(shortcut: .standard)
+        let surface = tip.view
+        var activations = 0
+        tip.onPermissionClick = { activations += 1 }
+
+        XCTAssertFalse(surface.isAccessibilityElement())
+        XCTAssertFalse(surface.acceptsFirstResponder)
+        XCTAssertFalse(surface.accessibilityPerformPress())
+
+        tip.update(step: .accessibility(settingsOpened: false))
+        XCTAssertTrue(surface.isAccessibilityElement())
+        XCTAssertTrue(surface.acceptsFirstResponder)
+        XCTAssertEqual(surface.accessibilityRole(), .button)
+        XCTAssertEqual(surface.accessibilityLabel(), "Allow Accessibility. Click here to open Settings")
+        XCTAssertTrue(surface.accessibilityPerformPress())
+
+        for (characters, keyCode, isRepeat) in [("\r", 36, false), ("\u{3}", 76, false), (" ", 49, false), (" ", 49, true), ("a", 0, false)] {
+            let event = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
+                                                     timestamp: 0, windowNumber: 0, context: nil,
+                                                     characters: characters, charactersIgnoringModifiers: characters,
+                                                     isARepeat: isRepeat, keyCode: UInt16(keyCode)))
+            surface.keyDown(with: event)
+        }
+        XCTAssertEqual(activations, 4)
+
+        tip.update(step: .ready)
+        XCTAssertFalse(surface.isAccessibilityElement())
+        XCTAssertFalse(surface.acceptsFirstResponder)
+        XCTAssertFalse(surface.accessibilityPerformPress())
+        XCTAssertEqual(activations, 4)
+    }
+
     func testShimmerStaggersCharactersAndHoldsMutedBetweenCycles() {
         func highlight(_ time: Double, index: Int = 0) -> Double {
             ShimmerTiming.highlight(at: time, index: index, count: 4)
